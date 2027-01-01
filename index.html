@@ -1,40 +1,198 @@
 <!doctype html>
-
-<html lang="en" xml:lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<html lang="en">
   <head>
-    <title>App Name</title>
     <meta charset="utf-8" />
-    <meta name="description" content="A simple web app" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
-    <link rel="canonical" href="https://example.facerix.com/" />
-    <meta property="og:title" content="App Name" />
-    <meta property="og:description" content="A simple web app" />
-    <meta property="og:url" content="https://example.facerix.com/" />
-    <meta property="og:type" content="website" />
-    <meta http-equiv="Content-Language" content="en" />
-
-    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <title>Dice Goblinz</title>
+    <meta
+      name="description"
+      content="Keep Dark Matter 5e character sheets and roll dice together."
+    />
+    <meta name="theme-color" content="#11171f" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-
-    <link rel="stylesheet" href="/main.css" type="text/css" charset="utf-8" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="modulepreload" href="/index.js" />
+    <link rel="stylesheet" href="/main.css" />
+    <script src="/index.js" type="module"></script>
   </head>
-
-  <body class="u-fill-height">
-    <header>
-      <img src="/favicon.svg" alt="App logo" />
-      <h1>App Name</h1>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="#characters">
+          <img src="/favicon.svg" alt="" width="38" height="38" />
+          <span>Dice <strong>Goblinz</strong></span>
+        </a>
+        <nav class="site-nav" aria-label="Main navigation">
+          <a href="#characters" id="nav-characters"><span data-icon="book"></span> Characters</a>
+          <a href="#dice" id="nav-dice"
+            ><span class="die-icon die-icon--d20" aria-hidden="true"></span> Dice Rooms</a
+          >
+        </nav>
+        <div class="header-end">
+          <span class="app-status"
+            ><span data-icon="device"></span> <span id="connection-text">Local saves</span></span
+          >
+          <a
+            href="/about.html"
+            class="icon-button"
+            aria-label="About Dice Goblinz"
+            title="About Dice Goblinz"
+            ><span data-icon="info"></span
+          ></a>
+        </div>
+      </div>
     </header>
-    <main class="u-center">
-      <h3>Welcome to your new app</h3>
+
+    <main class="workspace">
+      <div class="page-heading" id="character-heading">
+        <div>
+          <h1>My Characters</h1>
+          <p>Dark Matter 5e · <span id="character-count">Character sheets</span></p>
+        </div>
+        <button class="button primary" id="new-character" type="button">
+          <span data-icon="plus"></span> New character
+        </button>
+      </div>
+      <div class="page-heading" id="room-heading" hidden>
+        <div>
+          <h1>Dice Rooms</h1>
+          <p>Roll on your own or invite your party.</p>
+        </div>
+        <button class="button primary" id="heading-rooms" type="button">
+          <span data-icon="users"></span> Create or join
+        </button>
+      </div>
+      <p id="app-error" class="notice error" role="alert" hidden></p>
+      <noscript><p class="notice error">Enable JavaScript to use Dice Goblinz.</p></noscript>
+
+      <div class="workspace-grid">
+        <section id="character-sheet" aria-label="Character sheet"></section>
+        <section id="room-view" aria-label="Dice room activity" hidden></section>
+
+        <aside class="dice-column" aria-label="Dice roller">
+          <section class="panel dice-panel">
+            <div class="dice-header">
+              <div class="section-heading">
+                <span class="section-icon die-icon die-icon--d20" aria-hidden="true"></span>
+                <h2>Dice Tray</h2>
+              </div>
+              <span id="room-status" class="room-status">Solo</span>
+            </div>
+            <div class="room-strip">
+              <div>
+                <strong id="room-name">Personal tray</strong>
+                <small id="room-code">Rolls stay on this device</small>
+              </div>
+              <button class="button subtle compact" type="button" id="room-options">Rooms</button>
+            </div>
+            <form id="roll-form" class="dice-form">
+              <fieldset>
+                <legend>Choose a die</legend>
+                <div id="dice-picker" class="dice-picker"></div>
+              </fieldset>
+              <label for="dice-expression" class="field-label">Dice expression</label>
+              <div class="expression-row">
+                <button
+                  class="icon-button"
+                  id="less-dice"
+                  type="button"
+                  aria-label="Remove one die"
+                >
+                  <span data-icon="minus"></span>
+                </button>
+                <input
+                  id="dice-expression"
+                  type="text"
+                  value="1d20"
+                  maxlength="30"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                />
+                <button class="icon-button" id="more-dice" type="button" aria-label="Add one die">
+                  <span data-icon="plus"></span>
+                </button>
+              </div>
+              <button class="button primary roll-button" id="roll-button" type="submit">
+                <span class="die-icon die-icon--d20" aria-hidden="true"></span> Roll Dice
+              </button>
+              <p class="field-error" id="roll-error" role="alert" hidden></p>
+            </form>
+            <div id="roll-stage" class="roll-stage" role="status" aria-live="polite">
+              <span id="stage-die" class="stage-die"></span>
+              <div id="roll-result" class="roll-result">—</div>
+              <p id="roll-detail">Ready to roll</p>
+              <p id="roll-pending" class="muted" hidden></p>
+            </div>
+          </section>
+
+          <section class="panel history-panel" id="history-panel" aria-labelledby="history-heading">
+            <div class="history-header">
+              <div class="section-heading">
+                <span class="section-icon" data-icon="history"></span>
+                <h2 id="history-heading">Roll History</h2>
+              </div>
+              <button type="button" class="button text-button" id="clear-rolls" hidden>
+                Clear
+              </button>
+            </div>
+            <div id="roll-history"></div>
+          </section>
+        </aside>
+      </div>
+      <footer class="site-footer"><span>Dice Goblinz</span><a href="/about.html">About</a></footer>
     </main>
 
-    <footer id="main-foot">A&nbsp;<a href="/about.html">Facerix</a>&nbsp;creation</footer>
-
+    <dialog class="dialog" id="character-dialog" aria-labelledby="character-dialog-title"></dialog>
+    <dialog class="dialog room-dialog" id="room-dialog" aria-labelledby="room-dialog-title">
+      <div class="dialog-header">
+        <h2 id="room-dialog-title">Dice Rooms</h2>
+        <button type="button" class="icon-button" id="close-rooms" aria-label="Close">
+          <span data-icon="close"></span>
+        </button>
+      </div>
+      <label class="field player-field"
+        >Display name<input
+          id="player-name"
+          maxlength="60"
+          autocomplete="nickname"
+          placeholder="Your character’s name"
+      /></label>
+      <div id="current-room" class="room-invite" hidden>
+        <strong id="invite-room-name"></strong>
+        <label for="invite-link">Invite link</label>
+        <input id="invite-link" type="url" readonly />
+        <div class="dialog-actions">
+          <button type="button" class="button subtle" id="leave-room">Leave room</button>
+          <button type="button" class="button primary" id="copy-invite">
+            <span data-icon="link"></span> Copy invite
+          </button>
+        </div>
+      </div>
+      <div id="room-forms">
+        <form id="join-room-form" class="room-form">
+          <label class="field"
+            >Room code or invite link<input
+              id="join-room-value"
+              placeholder="Paste an invite"
+              required
+              maxlength="500"
+          /></label>
+          <button type="submit" class="button subtle">Join room</button>
+        </form>
+        <form id="create-room-form" class="room-form">
+          <label class="field"
+            >New room name<input
+              id="new-room-name"
+              placeholder="The Waystation"
+              required
+              maxlength="60"
+          /></label>
+          <button type="submit" class="button primary">Create room</button>
+        </form>
+      </div>
+      <p id="room-message" class="field-error" role="status" hidden></p>
+    </dialog>
     <update-notification></update-notification>
   </body>
-  <script src="/index.js" type="module"></script>
 </html>

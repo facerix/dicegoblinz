@@ -1,18 +1,20 @@
-# Facerix App Template
+# Dice Goblinz
 
-Progressive Web App (PWA) template for building offline-first web applications. Built with vanilla TypeScript, Web Components, and Service Workers — compiled with `tsc`, no bundler.
+Dice Goblinz keeps Dark Matter 5e character sheets and provides a shared dice roller. The sheet includes Data and Technology (Intelligence) and Piloting (Dexterity). Character sheets and solo rolling work offline after the first visit. Create a dice room and send its invite link to share the latest 50 rolls with your party.
 
 ## Architecture
 
 - **No frameworks, no bundler** - Pure vanilla TypeScript compiled with `tsc` to ES modules
 - **Web Components** - Custom elements in `/components/` with Shadow DOM
-- **Data Store** - Singleton `DataStore` (EventTarget) manages all data in localStorage
+- **Data Store** - Singleton `DataStore` (EventTarget) saves character sheets in the browser
+- **Rooms** - Same-origin PHP API, with server-generated results and MySQL persistence
 - **DOM Creation** - Use `h()` helper from `src/domUtils.ts` for all DOM manipulation
 - **Service Workers** - Offline-first caching with automatic update notifications (authored in plain JS, not compiled)
 
 ## Requirements
 
 - **Node 24+** (see `.nvmrc`). Tests run TypeScript directly via Node's built-in type stripping, which is on by default in Node 24.
+- **PHP 8.4 with `pdo_mysql`** and a **MySQL 8** database to run the shared room API.
 
 ## Setup
 
@@ -27,17 +29,18 @@ This activates pre-commit hooks that run lint and format checks before each comm
 
 ### Commands
 
-- **`pnpm start` / `pnpm dev`** — runs three concurrent processes: `tsc --watch`, a chokidar asset-copy watcher, and live-server on port 8080 serving `dist/`
+- **`pnpm start` / `pnpm dev`** — watches TypeScript and assets, serves the frontend with live reload on port 8020, and sends room requests to the local PHP server
 - **`pnpm build`** — one-shot `tsc` build + asset copy into `dist/`
 - **`pnpm typecheck`** — type-check src and tests without emitting
 - **`pnpm test`** — typecheck + run `node --test` against `.ts` files with the browser-specifier resolver
 - **`pnpm lint` / `pnpm lint:fix`** — oxlint
 - **`pnpm format` / `pnpm format:check`** — prettier
-- **`pnpm deploy` / `pnpm deploy:dry-run`** — rsync `dist/` to `DEPLOY_TARGET` from `.env`
+- **`pnpm serve`** — serve the built PWA and room API with the PHP development server
+- **`pnpm deploy` / `pnpm deploy:dry-run`** — rsync the frontend, public PHP entry point, and Apache rules to `DEPLOY_TARGET` from `.env`
 
 ### How the build works
 
-`tsc` reads source from the repo root (`index.ts`, `about.ts`, `src/**`, `components/**`) and emits compiled `.js` into `dist/` (preserving the tree). `scripts/copy-assets.mjs` copies all static files (HTML, CSS, manifest, icons, images, fonts, and service workers) into `dist/`. `live-server` serves `dist/` as the web root, so the absolute import paths in source (`/src/foo.js`, `/components/Foo.js`) resolve correctly.
+`tsc` reads source from the repo root (`index.ts`, `about.ts`, `src/**`, `components/**`) and emits compiled `.js` into `dist/` (preserving the tree). `scripts/copy-assets.mjs` copies the static files and stages `server/api/rooms.php` at `dist/api/rooms.php`. The web root is `dist/`, so absolute import paths in source (`/src/foo.js`, `/components/Foo.js`) resolve correctly.
 
 Service workers (`sw.js`, `sw-dev.js`, `sw-core.js`, and `sw-resources.js`) are **not** compiled by `tsc` — they're hand-authored classic-worker JavaScript and are copied verbatim into `dist/`. Add app-specific cache entries to `sw-resources.js` instead of editing the shared resource lists in `sw-core.js`.
 
@@ -94,9 +97,15 @@ Keep using `.ts` imports for direct test dependencies; the hook is for transitiv
 
 (`dist/` is git-ignored; created by `pnpm build` or `pnpm dev`.)
 
-## Getting Started
+## Running the shared roller
 
-See [USING_THIS_TEMPLATE.md](USING_THIS_TEMPLATE.md) for the full step-by-step setup guide.
+### Local development
+
+1. Create an empty MySQL database. Apply [server/schema.sql](server/schema.sql) once using a user with permission to create tables. For example, run `mysql --host=127.0.0.1 --user=YOUR_SETUP_USER --password dicegoblinz < server/schema.sql`.
+2. Copy [server/dicegoblinz-db.example.php](server/dicegoblinz-db.example.php) to `dicegoblinz-db.php` in the repo root and set the DSN, user, and password. Use a database user with `SELECT`, `INSERT`, and `UPDATE` on the app database. The config file is ignored by Git. Use `DICE_DB_CONFIG` to select another private config by absolute path.
+3. Run `pnpm dev`, or `pnpm build` followed by `pnpm serve`. The browser connects to `http://127.0.0.1:8020` by default. Set `HOST` and `PORT` to change the browser address, or `DICE_PHP_PORT` to change the dev PHP port from 8085.
+
+To verify persistence, create a room with a roll, restart the PHP process, and reopen the invite to check the roll history. The regular `pnpm test` covers the frontend without a running API. If another app has a service worker registered on port 8020, use a fresh preview origin such as `PORT=8087 pnpm dev`.
 
 ## Credits
 

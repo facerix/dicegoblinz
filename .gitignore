@@ -1,6 +1,10 @@
 .DS_Store
 .env
+/dicegoblinz-db.php
 node_modules
 .plans/*
 dist
 *.tsbuildinfo
+.dice-data/
+.pnpm-store/
+host-info.md

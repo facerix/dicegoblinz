@@ -5,6 +5,9 @@ RewriteEngine On
 RewriteCond %{HTTPS} off
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
+# Run the room API through PHP while preserving the original request URI.
+RewriteRule ^api/rooms(?:/.*)?$ api/rooms.php [END,NC]
+
 # Cache static assets
 <FilesMatch "\.(ico|jpg|jpeg|png|gif|svg|webp|woff|woff2|ttf|eot|otf)$">
   Header set Cache-Control "max-age=31536000, public"

@@ -20,11 +20,15 @@ export interface DataStoreChangeDetail {
   affectedRecords: DataRecord | DataRecord[] | string[];
 }
 
+export const STORAGE_KEY = 'dicegoblinz/items';
+export class StorageConflictError extends Error {}
+
 let instance: DataStore | null = null;
 
 class DataStore extends EventTarget {
   #items: DataRecord[] = [];
   #itemsById: Map<string, DataRecord> = new Map();
+  #storedJson: string | null = null;
 
   constructor() {
     if (instance) {
@@ -38,37 +42,20 @@ class DataStore extends EventTarget {
   }
 
   #loadRecordsFromJson(json: string): DataRecord[] {
-    try {
-      const records: unknown = JSON.parse(json);
-      if (!Array.isArray(records)) {
-        console.warn('[DataStore] Expected array JSON, falling back to empty list.');
-        return [];
+    const records: unknown = JSON.parse(json);
+    if (!Array.isArray(records)) throw new Error('Expected a list of stored records.');
+    return records.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new Error('Invalid stored record.');
       }
-      records.forEach((item: DataRecord, index: number) => {
-        if (!item.id) {
-          records[index].id = v4WithTimestamp();
-        }
-      });
-      return records as DataRecord[];
-    } catch (error) {
-      console.warn('[DataStore] Failed to parse stored JSON, resetting items.', error);
-      try {
-        window.localStorage.setItem('items', '[]');
-      } catch (storageError) {
-        console.warn('[DataStore] Failed to reset stored items.', storageError);
-      }
-      return [];
-    }
+      return { ...item, id: item.id || v4WithTimestamp() } as DataRecord;
+    });
   }
 
   async init(): Promise<void> {
-    let savedItemsJson = window.localStorage.getItem('items');
-    if (!savedItemsJson) {
-      savedItemsJson = '[]';
-      window.localStorage.setItem('items', savedItemsJson);
-    }
-    this.#items = this.#loadRecordsFromJson(savedItemsJson);
-    this.#reindex();
+    const json = window.localStorage.getItem(STORAGE_KEY);
+    const items = this.#loadRecordsFromJson(json ?? '[]');
+    this.#setItems(items, json);
 
     setTimeout(() => {
       this.#emitChangeEvent('init', ['*']);
@@ -77,16 +64,20 @@ class DataStore extends EventTarget {
 
   import(jsonData: string): void {
     const newItems = this.#loadRecordsFromJson(jsonData);
-    Array.prototype.unshift.apply(this.#items, newItems);
-    this.#reindex();
+    this.#commit([...newItems, ...this.#items]);
 
     setTimeout(() => {
       this.#emitChangeEvent('init', ['*']);
     }, 0);
   }
 
-  #saveItems(): void {
-    window.localStorage.setItem('items', JSON.stringify(this.#items));
+  #commit(items: DataRecord[]): void {
+    if (window.localStorage.getItem(STORAGE_KEY) !== this.#storedJson) {
+      throw new StorageConflictError('The saved records changed in another tab.');
+    }
+    const json = JSON.stringify(items);
+    window.localStorage.setItem(STORAGE_KEY, json);
+    this.#setItems(items, json);
   }
 
   #emitChangeEvent(
@@ -103,12 +94,10 @@ class DataStore extends EventTarget {
     this.dispatchEvent(changeEvent);
   }
 
-  #reindex(): void {
-    this.#itemsById = new Map();
-    this.#items.forEach(item => {
-      this.#itemsById.set(item.id, item);
-    });
-    this.#saveItems();
+  #setItems(items: DataRecord[], storedJson: string | null): void {
+    this.#items = items;
+    this.#itemsById = new Map(items.map(item => [item.id, item]));
+    this.#storedJson = storedJson;
   }
 
   get items(): DataRecord[] {
@@ -120,25 +109,25 @@ class DataStore extends EventTarget {
   }
 
   addItem(record: DataRecord): void {
-    record.id = v4WithTimestamp();
-    this.#items.unshift(record);
-    this.#reindex();
+    const id = v4WithTimestamp();
+    this.#commit([{ ...record, id }, ...this.#items]);
+    record.id = id;
     this.#emitChangeEvent('add', record);
   }
 
   updateItem(record: DataRecord): void {
     const index = this.#items.findIndex(rec => rec.id === record.id);
     if (index > -1) {
-      this.#items[index] = record;
-      this.#reindex();
+      const items = this.#items.slice();
+      items[index] = record;
+      this.#commit(items);
       this.#emitChangeEvent('update', record);
     }
   }
 
   deleteItem(id: string): void {
     if (this.#itemsById.has(id)) {
-      this.#items = this.#items.filter(r => r.id !== id);
-      this.#reindex();
+      this.#commit(this.#items.filter(r => r.id !== id));
       this.#emitChangeEvent('delete', [id]);
     }
   }
