@@ -45,8 +45,11 @@ export function button(label: string, className: string, action: () => void, gly
   ]);
 }
 
-export function labelInput(label: string, input: HTMLElement): HTMLLabelElement {
-  return h('label', { className: 'field' }, [h('span', { textContent: label }), input]);
+export function labelInput(label: string, input: HTMLElement, className = ''): HTMLLabelElement {
+  return h('label', { className: className ? `field ${className}` : 'field' }, [
+    h('span', { textContent: label }),
+    input,
+  ]);
 }
 
 export function showCharacterDialog(

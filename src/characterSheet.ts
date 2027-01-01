@@ -3,18 +3,24 @@ import { CharacterEntries } from '/src/characterEntries.js';
 import { h } from '/src/domUtils.js';
 import {
   ABILITIES,
+  ANCESTRIES,
+  CLASSES,
   CharacterEditError,
-  SAMPLE_BACKGROUND_IMAGE,
   SKILLS,
   abilityModifier,
   adjustHitPoints,
+  ancestryHasSubtype,
   characterBackgroundImage,
+  characterTitle,
+  customBackgroundImage,
   isCharacter,
   newCharacter,
+  picklistOptions,
   proficiencyBonus,
   sampleCharacter,
   savingThrowBonus,
   skillBonus,
+  subclassesForClass,
 } from '/src/characters.js';
 import type { Ability, Character, SavingThrow, Skill } from '/src/characters.js';
 import { formatModifier } from '/src/dice.js';
@@ -56,9 +62,22 @@ async function prepareBackgroundImage(file: File): Promise<string> {
   }
 }
 
-function characterTitle(character: Character): string {
-  const role = [character.role, character.subclass].filter(Boolean).join(' / ');
-  return [`Level ${character.level}`, character.ancestry, role].filter(Boolean).join(' · ');
+function selectOptions(
+  emptyLabel: string,
+  values: readonly string[],
+  selectedValue: string
+): HTMLOptionElement[] {
+  return [
+    h('option', {
+      value: '',
+      textContent: emptyLabel,
+      selected: selectedValue === '',
+      disabled: true,
+    }),
+    ...values.map(value =>
+      h('option', { value, textContent: value, selected: value === selectedValue })
+    ),
+  ];
 }
 
 function edited<T>(original: T, draft: T, latest: T): T {
@@ -87,12 +106,20 @@ function mergeIdentity(original: Character, draft: Character, latest: Character)
       adjustment: edited(before?.adjustment ?? 0, next?.adjustment ?? 0, current?.adjustment ?? 0),
     };
   }
+  const ancestry = edited(original.ancestry, draft.ancestry, latest.ancestry);
+  const role = edited(original.role, draft.role, latest.role);
   return {
     ...latest,
     name: edited(original.name, draft.name, latest.name),
-    ancestry: edited(original.ancestry, draft.ancestry, latest.ancestry),
-    role: edited(original.role, draft.role, latest.role),
-    subclass: edited(original.subclass ?? '', draft.subclass ?? '', latest.subclass),
+    ancestry,
+    ancestrySubtype: ancestryHasSubtype(ancestry)
+      ? edited(original.ancestrySubtype ?? '', draft.ancestrySubtype ?? '', latest.ancestrySubtype)
+      : '',
+    role,
+    subclass:
+      original.role !== draft.role
+        ? (draft.subclass ?? '')
+        : edited(original.subclass ?? '', draft.subclass ?? '', latest.subclass),
     level: edited(original.level, draft.level, latest.level),
     hp: Math.min(edited(original.hp, draft.hp, latest.hp), maxHp),
     maxHp,
@@ -277,9 +304,7 @@ export class CharacterSheet {
     ]);
     const backgroundImage = characterBackgroundImage(character);
     if (backgroundImage) {
-      const image = h('img', { className: 'hero-background', alt: '', src: backgroundImage });
-      if (backgroundImage === SAMPLE_BACKGROUND_IMAGE) image.classList.add('sample-background');
-      hero.prepend(image);
+      hero.prepend(h('img', { className: 'hero-background', alt: '', src: backgroundImage }));
     }
 
     const tabs = h('nav', { className: 'sheet-tabs', ariaLabel: 'Sheet sections' });
@@ -542,31 +567,74 @@ export class CharacterSheet {
       maxLength: 60,
       autofocus: true,
     });
-    const ancestry = h('input', { name: 'ancestry', value: character.ancestry, maxLength: 40 });
-    const role = h('input', { name: 'role', value: character.role, maxLength: 40 });
-    const subclass = h('input', {
-      name: 'subclass',
-      value: character.subclass ?? '',
+    const currentAncestry = character.ancestry.trim();
+    const currentRole = character.role.trim();
+    const currentSubclass = (character.subclass ?? '').trim();
+    const ancestry = h(
+      'select',
+      { name: 'ancestry' },
+      selectOptions(
+        'Select ancestry',
+        picklistOptions(ANCESTRIES, currentAncestry),
+        currentAncestry
+      )
+    );
+    const ancestrySubtype = h('input', {
+      name: 'ancestrySubtype',
+      value: character.ancestrySubtype ?? '',
       maxLength: 60,
+      placeholder: 'Specify subtype',
     });
-    let backgroundImage = characterBackgroundImage(character);
+    const ancestrySubtypeField = labelInput('Ancestry subtype', ancestrySubtype, 'field-full');
+    const syncAncestrySubtype = () => {
+      const hasSubtype = ancestryHasSubtype(ancestry.value);
+      ancestrySubtypeField.hidden = !hasSubtype;
+      ancestrySubtype.disabled = !hasSubtype;
+    };
+    syncAncestrySubtype();
+    ancestry.addEventListener('change', syncAncestrySubtype);
+
+    const role = h(
+      'select',
+      { name: 'role' },
+      selectOptions('Select class', picklistOptions(CLASSES, currentRole), currentRole)
+    );
+    const subclass = h('select', { name: 'subclass' });
+    const syncSubclass = (preferredValue = subclass.value) => {
+      const selectedRole = role.value;
+      const baseSubclasses = subclassesForClass(selectedRole);
+      const preservedCustom = selectedRole === currentRole ? currentSubclass : '';
+      const options = picklistOptions(baseSubclasses, preservedCustom);
+      const nextValue = options.includes(preferredValue) ? preferredValue : '';
+      const emptyLabel = options.length
+        ? 'None'
+        : selectedRole
+          ? 'No subclasses listed'
+          : 'Select a class first';
+      subclass.replaceChildren(...selectOptions(emptyLabel, options, nextValue));
+      subclass.value = nextValue;
+      subclass.disabled = options.length === 0;
+    };
+    syncSubclass(currentSubclass);
+    role.addEventListener('change', () => syncSubclass());
+    let customBackground = customBackgroundImage(character);
     let backgroundRemoved = false;
     const backgroundFile = h('input', {
       type: 'file',
       accept: 'image/jpeg,image/png,image/webp',
     });
     const removeBackground = button('Remove background', 'button subtle', () => {
-      backgroundImage = null;
+      customBackground = null;
       backgroundRemoved = true;
       backgroundFile.value = '';
       backgroundFile.setCustomValidity('');
       removeBackground.hidden = true;
       backgroundFile.focus();
     });
-    removeBackground.hidden = !backgroundImage;
+    removeBackground.hidden = !customBackground;
     backgroundFile.addEventListener('change', () => {
       backgroundFile.setCustomValidity('');
-      removeBackground.hidden = !backgroundImage && !backgroundFile.files?.length;
+      removeBackground.hidden = !customBackground && !backgroundFile.files?.length;
     });
     const number = (key: string, value: number, min: number, max: number) =>
       h('input', {
@@ -634,10 +702,11 @@ export class CharacterSheet {
     const saveError = h('p', { className: 'field-error', role: 'alert', hidden: true });
     const form = h('form', { className: 'sheet-form', autocomplete: 'off' }, [
       h('div', { className: 'form-grid' }, [
-        labelInput('Name', name),
-        labelInput('Ancestry', ancestry),
-        labelInput('Class', role),
-        labelInput('Subclass', subclass),
+        labelInput('Name', name, 'field-wide'),
+        labelInput('Ancestry', ancestry, 'field-wide'),
+        ancestrySubtypeField,
+        labelInput('Class', role, 'field-wide'),
+        labelInput('Subclass', subclass, 'field-wide'),
         labelInput('Level', level),
         labelInput('Current HP', hp),
         labelInput('Maximum HP', maxHp),
@@ -697,6 +766,7 @@ export class CharacterSheet {
         ...character,
         name: name.value.trim(),
         ancestry: ancestry.value.trim(),
+        ancestrySubtype: ancestryHasSubtype(ancestry.value) ? ancestrySubtype.value.trim() : '',
         role: role.value.trim(),
         subclass: subclass.value.trim(),
         level: level.valueAsNumber,

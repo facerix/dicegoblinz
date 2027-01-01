@@ -37,7 +37,95 @@ export const SKILLS = {
 
 export type Skill = keyof typeof SKILLS;
 
-export const SAMPLE_BACKGROUND_IMAGE = '/images/asha-drift.jpg';
+export const ANCESTRIES = [
+  'Amoeboid',
+  'Avia-ra',
+  'Dwarf',
+  'Elf',
+  'Gnome',
+  'Human',
+  'Nautilid',
+  'Near-Human',
+  'Orc',
+  'Skathári',
+  'Vect',
+  'Wrothian',
+] as const;
+
+export type Ancestry = (typeof ANCESTRIES)[number];
+
+export const NEAR_HUMAN_ANCESTRY: Ancestry = 'Near-Human';
+
+export const CLASSES = [
+  'Barbarian',
+  'Bard',
+  'Cleric',
+  'Druid',
+  'Fighter',
+  'Monk',
+  'Paladin',
+  'Ranger',
+  'Rogue',
+  'Sorcerer',
+  'Warlock',
+  'Wizard',
+] as const;
+
+export type CharacterClass = (typeof CLASSES)[number];
+
+// SRD 5.1 subclasses by class. Extend each class's list with campaign-specific subclasses.
+export const SUBCLASSES = {
+  Barbarian: ['Path of the Berserker', 'Path of the Dreadnought', 'Path of the Wrecker'],
+  Bard: ['College of Lore', 'College of the Spheres'],
+  Cleric: ['Life Domain', 'Sun Above Domain', 'Void Domain'],
+  Druid: ['Circle of the Land', 'Circle of Configuration', 'Circle of the Obelisk'],
+  Fighter: ['Champion', 'Space Marine'],
+  Monk: ['Way of the Open Hand', 'Way of Gravity'],
+  Paladin: ['Oath of Devotion', 'Oatth of the Sepulcher'],
+  Ranger: ['Hunter', 'Deadeye Sniper'],
+  Rogue: ['Thief', 'Infiltrator', 'Jumper'],
+  Sorcerer: ['Draconic Bloodline', 'Nanite Host', 'Radiation Freak'],
+  Warlock: ['The Fiend', 'The Singularity', 'The Star'],
+  Wizard: ['School of Evocation', 'School of Automata'],
+} as const satisfies Record<CharacterClass, readonly string[]>;
+
+export function isCharacterClass(value: string): value is CharacterClass {
+  return Object.hasOwn(SUBCLASSES, value);
+}
+
+export function subclassesForClass(role: string): readonly string[] {
+  return isCharacterClass(role) ? SUBCLASSES[role] : [];
+}
+
+export function ancestryHasSubtype(ancestry: string): boolean {
+  return ancestry === NEAR_HUMAN_ANCESTRY;
+}
+
+export function picklistOptions(values: readonly string[], current?: string): string[] {
+  const trimmed = current?.trim() ?? '';
+  return trimmed && !values.includes(trimmed) ? [...values, trimmed] : [...values];
+}
+
+export const CLASS_BACKGROUND_IMAGES: Record<CharacterClass, string> = {
+  Barbarian: '/images/classes/barbarian.jpg',
+  Bard: '/images/classes/bard.jpg',
+  Cleric: '/images/classes/cleric.jpg',
+  Druid: '/images/classes/druid.jpg',
+  Fighter: '/images/classes/fighter.jpg',
+  Monk: '/images/classes/monk.jpg',
+  Paladin: '/images/classes/paladin.jpg',
+  Ranger: '/images/classes/ranger.jpg',
+  Rogue: '/images/classes/rogue.jpg',
+  Sorcerer: '/images/classes/sorcerer.jpg',
+  Warlock: '/images/classes/warlock.jpg',
+  Wizard: '/images/classes/wizard.jpg',
+};
+
+const LEGACY_SAMPLE_BACKGROUND_IMAGE = '/images/asha-drift.jpg';
+
+export function classBackgroundImage(role: string): string | null {
+  return isCharacterClass(role) ? CLASS_BACKGROUND_IMAGES[role] : null;
+}
 
 export interface SavingThrow {
   proficient: boolean;
@@ -104,6 +192,7 @@ export interface Character extends DataRecord {
   kind: 'character';
   name: string;
   ancestry: string;
+  ancestrySubtype?: string;
   role: string;
   subclass?: string;
   level: number;
@@ -152,7 +241,6 @@ export function sampleCharacter(): Character {
   return {
     ...newCharacter(),
     sample: true,
-    backgroundImage: SAMPLE_BACKGROUND_IMAGE,
     name: 'Asha Drift',
     ancestry: 'Human',
     role: 'Rogue',
@@ -169,9 +257,15 @@ export function sampleCharacter(): Character {
   };
 }
 
+export function customBackgroundImage(character: Character): string | null {
+  if (!character.backgroundImage || character.backgroundImage === LEGACY_SAMPLE_BACKGROUND_IMAGE) {
+    return null;
+  }
+  return character.backgroundImage;
+}
+
 export function characterBackgroundImage(character: Character): string | null {
-  if (character.backgroundImage !== undefined) return character.backgroundImage;
-  return character.sample ? SAMPLE_BACKGROUND_IMAGE : null;
+  return customBackgroundImage(character) ?? classBackgroundImage(character.role);
 }
 
 export function abilityModifier(score: number): number {
@@ -195,4 +289,13 @@ export function savingThrowBonus(character: Character, ability: Ability): number
 
 export function adjustHitPoints(character: Character, delta: number): Character {
   return { ...character, hp: Math.max(0, Math.min(character.maxHp, character.hp + delta)) };
+}
+
+export function characterTitle(character: Character): string {
+  const ancestry =
+    ancestryHasSubtype(character.ancestry) && character.ancestrySubtype
+      ? `${character.ancestry} (${character.ancestrySubtype})`
+      : character.ancestry;
+  const role = [character.role, character.subclass].filter(Boolean).join(' / ');
+  return [`Level ${character.level}`, ancestry, role].filter(Boolean).join(' · ');
 }
