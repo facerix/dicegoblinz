@@ -31,23 +31,27 @@ const files = [
   'sw-resources.js',
 ];
 
+const routes = [['server/api/rooms.php', 'api/rooms.php']];
+
 // Directories copied recursively.
 const dirs = ['icons', 'images', 'fonts'];
 
 async function run() {
   await mkdir(dist, { recursive: true });
 
-  for (const rel of files) {
-    const dest = join(dist, rel);
+  for (const [source, target] of [...files.map(rel => [rel, rel]), ...routes]) {
+    const dest = join(dist, target);
     await mkdir(dirname(dest), { recursive: true });
-    await cp(join(root, rel), dest);
+    await cp(join(root, source), dest);
   }
 
   for (const rel of dirs) {
     await cp(join(root, rel), join(dist, rel), { recursive: true });
   }
 
-  console.log(`[copy-assets] copied ${files.length} files + ${dirs.length} dirs to dist/`);
+  console.log(
+    `[copy-assets] copied ${files.length + routes.length} files + ${dirs.length} dirs to dist/`
+  );
 }
 
 run().catch(err => {

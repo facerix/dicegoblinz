@@ -1,14 +1,14 @@
-// Service Worker for App - Production Version
+// Service Worker for Dice Goblinz - Production Version
 // Import shared caching core with cache-busting query parameter
-const VERSION = '0.0.1';
+const VERSION = '0.1.11';
 importScripts(`/sw-resources.js?v=${VERSION}`);
 importScripts(`/sw-core.js?v=${VERSION}`);
 
-const cacheConfig = CacheConfig.create(VERSION);
+const cacheConfig = CacheConfig.create(VERSION, 'dice-goblinz-cache-');
 const CACHE_VERSION = cacheConfig.version;
 const CACHE_NAMES = cacheConfig;
 const CACHE_PREFIX = cacheConfig.prefix;
-const LOG_PREFIX = `[App ${CACHE_VERSION}]`;
+const LOG_PREFIX = `[Dice Goblinz ${CACHE_VERSION}]`;
 
 const coreResources = CacheConfig.getCoreResources(AppCacheResources.core);
 const staticAssets = CacheConfig.getStaticAssets(AppCacheResources.static);
@@ -40,9 +40,15 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) return;
+
   event.respondWith(
     ServiceWorkerCore.handleFetch(event.request, CACHE_NAMES, LOG_PREFIX)
       .catch(error => {
+        if (event.request.mode === 'navigate' && url.origin === self.location.origin && url.pathname === '/') {
+          return caches.match('/');
+        }
         console.error(`${LOG_PREFIX} Fetch failed for ${event.request.url}:`, error);
         throw error;
       })

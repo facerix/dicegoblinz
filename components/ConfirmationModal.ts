@@ -14,6 +14,8 @@
  *   --confirmation-focus: rgba(74, 74, 74, 0.4)
  *   --confirmation-bg: #ffffff
  *   --confirmation-header-bg: #f5f5f5
+ *   --confirmation-text: #303030
+ *   --confirmation-on-primary: #ffffff
  */
 
 import { h, CreateSvg } from '/src/domUtils.js';
@@ -102,7 +104,7 @@ const CSS = `
 
     #message {
       margin: 0;
-      color: #303030;
+      color: var(--confirmation-text, #303030);
       font-size: 1em;
       line-height: 1.5;
     }
@@ -147,7 +149,7 @@ const CSS = `
 
     #btnOk {
       background-color: var(--confirmation-primary);
-      color: white;
+      color: var(--confirmation-on-primary, white);
       border: none;
     }
 
