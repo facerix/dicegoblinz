@@ -53,8 +53,8 @@ test('maps every core class to its SRD subclass options and handles unknown clas
     assert.ok(SUBCLASSES[role].length > 0, `expected subclasses for ${role}`);
     assert.deepEqual(subclassesForClass(role), SUBCLASSES[role]);
   }
-  assert.deepEqual(subclassesForClass('Rogue'), ['Thief']);
-  assert.deepEqual(subclassesForClass('Wizard'), ['School of Evocation']);
+  assert.deepEqual(subclassesForClass('Rogue'), ['Thief', 'Infiltrator', 'Jumper']);
+  assert.deepEqual(subclassesForClass('Wizard'), ['School of Evocation', 'School of Automata']);
   assert.deepEqual(subclassesForClass(''), []);
   assert.deepEqual(subclassesForClass('Gadgeteer'), []);
   assert.deepEqual(subclassesForClass('toString'), []);
