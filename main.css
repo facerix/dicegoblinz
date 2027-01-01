@@ -328,9 +328,6 @@ button:disabled {
   height: 100%;
   object-fit: cover;
 }
-.sample-background {
-  object-position: center 8%;
-}
 .hero-top {
   display: flex;
   justify-content: space-between;
@@ -1127,9 +1124,20 @@ textarea::placeholder {
   font-weight: 630;
   color: var(--text);
 }
-.field input {
+.field-wide {
+  grid-column: span 2;
+}
+.field-full {
+  grid-column: 1 / -1;
+}
+.field input,
+.field select {
   font-size: 1rem;
   font-weight: 400;
+}
+.field select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .entry-form-grid,
 .save-settings {
@@ -1404,8 +1412,8 @@ confirmation-modal {
     min-height: 204px;
     padding: 11px 13px 16px;
   }
-  .sample-background {
-    object-position: 70% top;
+  .hero-background {
+    object-position: 70% center;
   }
   .hero-identity h2 {
     font-size: 2.25rem;
