@@ -2,31 +2,46 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import {
+  ABILITIES,
   ANCESTRIES,
+  ANCESTRY_SIZES,
   ARMOR_PROFICIENCIES,
   BACKGROUNDS,
   BACKGROUND_DETAILS,
   CLASSES,
-  CLASS_BACKGROUND_IMAGES,
-  CLASS_PROFICIENCIES,
+  CLASS_DETAILS,
   DARK_MATTER_BACKGROUNDS,
+  SIZES,
   SKILLS,
   STANDARD_BACKGROUNDS,
-  SUBCLASSES,
   WEAPON_PROFICIENCIES,
+  ancestryDefaultSize,
   ancestryHasSubtype,
+  appendStartingEquipment,
   backgroundDetails,
+  backgroundStartingEquipment,
   characterBackgroundDetails,
   characterBackgroundImage,
   characterProficiencies,
+  characterSavingThrowProficient,
+  characterSize,
   characterTitle,
   classBackgroundImage,
+  classDetails,
+  classFeaturesFor,
   classProficiencies,
+  classSavingThrows,
+  classStartingEquipment,
+  classToolProficiencies,
+  combineStartingEquipment,
   customBackgroundImage,
+  defaultToolProficiencies,
+  formatStartingEquipment,
   hasCustomBackgroundDetails,
   hasCustomBackgroundProficiencies,
   hasCustomProficiencies,
   isCharacterBackground,
+  isCharacterSize,
   newCharacter,
   normalizeProficiencyList,
   parseProficiencyText,
@@ -34,6 +49,8 @@ import {
   proficiencyOverride,
   sameProficiencyList,
   sampleCharacter,
+  savingThrowBonus,
+  startingEquipmentFor,
   subclassesForClass,
   textOverride,
 } from '../../src/characters.ts';
@@ -71,14 +88,17 @@ test('defines the Dark Matter 5e ancestries and core classes', () => {
 
 test('maps every core class to its SRD subclass options and handles unknown classes', () => {
   for (const role of CLASSES) {
-    assert.ok(SUBCLASSES[role].length > 0, `expected subclasses for ${role}`);
-    assert.deepEqual(subclassesForClass(role), SUBCLASSES[role]);
+    assert.deepEqual(classDetails(role), CLASS_DETAILS[role]);
+    assert.ok(CLASS_DETAILS[role].subclasses.length > 0, `expected subclasses for ${role}`);
+    assert.deepEqual(subclassesForClass(role), CLASS_DETAILS[role].subclasses);
   }
   assert.deepEqual(subclassesForClass('Rogue'), ['Thief', 'Infiltrator', 'Jumper']);
   assert.deepEqual(subclassesForClass('Wizard'), ['School of Evocation', 'School of Automata']);
   assert.deepEqual(subclassesForClass(''), []);
   assert.deepEqual(subclassesForClass('Gadgeteer'), []);
   assert.deepEqual(subclassesForClass('toString'), []);
+  assert.equal(classDetails(''), null);
+  assert.equal(classDetails('toString'), null);
 });
 
 test('ancestryHasSubtype is true only for Near-Human', () => {
@@ -133,9 +153,9 @@ test('characterTitle includes Near-Human subtype and class/subclass formatting',
 test('falls back to class placeholder artwork unless custom artwork is set', () => {
   const base = newCharacter();
   for (const role of CLASSES) {
-    assert.equal(classBackgroundImage(role), CLASS_BACKGROUND_IMAGES[role]);
-    assert.equal(characterBackgroundImage({ ...base, role }), CLASS_BACKGROUND_IMAGES[role]);
-    const assetUrl = new URL(`../..${CLASS_BACKGROUND_IMAGES[role]}`, import.meta.url);
+    assert.equal(classBackgroundImage(role), CLASS_DETAILS[role].backgroundImage);
+    assert.equal(characterBackgroundImage({ ...base, role }), CLASS_DETAILS[role].backgroundImage);
+    const assetUrl = new URL(`../..${CLASS_DETAILS[role].backgroundImage}`, import.meta.url);
     assert.equal(existsSync(assetUrl), true, `missing class placeholder asset for ${role}`);
   }
   assert.equal(classBackgroundImage(''), null);
@@ -145,12 +165,12 @@ test('falls back to class placeholder artwork unless custom artwork is set', () 
   // Sample character uses its class placeholder (Rogue) and has no custom artwork.
   const sample = sampleCharacter();
   assert.equal(customBackgroundImage(sample), null);
-  assert.equal(characterBackgroundImage(sample), CLASS_BACKGROUND_IMAGES.Rogue);
+  assert.equal(characterBackgroundImage(sample), CLASS_DETAILS.Rogue.backgroundImage);
 
   // Legacy Asha Drift path in existing localStorage falls back to the class placeholder.
   const legacy = { ...sample, backgroundImage: '/images/asha-drift.jpg' };
   assert.equal(customBackgroundImage(legacy), null);
-  assert.equal(characterBackgroundImage(legacy), CLASS_BACKGROUND_IMAGES.Rogue);
+  assert.equal(characterBackgroundImage(legacy), CLASS_DETAILS.Rogue.backgroundImage);
 
   // Explicit user-uploaded artwork takes precedence over the class placeholder.
   const custom = { ...base, role: 'Wizard', backgroundImage: 'data:image/jpeg;base64,abc' };
@@ -160,13 +180,16 @@ test('falls back to class placeholder artwork unless custom artwork is set', () 
   // Clearing custom artwork (null) reverts to the class placeholder.
   assert.equal(
     characterBackgroundImage({ ...base, role: 'Wizard', backgroundImage: null }),
-    CLASS_BACKGROUND_IMAGES.Wizard
+    CLASS_DETAILS.Wizard.backgroundImage
   );
 });
 
 test('maps every core class to its SRD 5.1 armor and weapon proficiencies', () => {
   for (const role of CLASSES) {
-    assert.deepEqual(classProficiencies(role), CLASS_PROFICIENCIES[role]);
+    assert.deepEqual(classProficiencies(role), {
+      armor: CLASS_DETAILS[role].armor,
+      weapons: CLASS_DETAILS[role].weapons,
+    });
   }
   assert.deepEqual(classProficiencies('Barbarian'), {
     armor: ['Light armor', 'Medium armor', 'Shields'],
@@ -200,13 +223,16 @@ test('derives character proficiencies from class and supports custom overrides',
 
   // Sample Rogue derives Rogue SRD proficiencies without stored overrides.
   const sample = sampleCharacter();
-  assert.deepEqual(characterProficiencies(sample), CLASS_PROFICIENCIES.Rogue);
+  assert.deepEqual(characterProficiencies(sample), {
+    armor: CLASS_DETAILS.Rogue.armor,
+    weapons: CLASS_DETAILS.Rogue.weapons,
+  });
   assert.equal(hasCustomProficiencies(sample), false);
 
   // Adding a weapon proficiency marks the character as customized while preserving armor defaults.
   const withBlasters = {
     ...sample,
-    weaponProficiencies: [...CLASS_PROFICIENCIES.Rogue.weapons, 'Blasters'],
+    weaponProficiencies: [...CLASS_DETAILS.Rogue.weapons, 'Blasters'],
   };
   assert.deepEqual(characterProficiencies(withBlasters), {
     armor: ['Light armor'],
@@ -256,7 +282,7 @@ test('normalizes proficiency lists and drops overrides that match class defaults
   assert.equal(
     proficiencyOverride(
       ['Shields', 'Light armor', 'Medium armor'],
-      CLASS_PROFICIENCIES.Barbarian.armor,
+      CLASS_DETAILS.Barbarian.armor,
       ARMOR_PROFICIENCIES
     ),
     undefined
@@ -264,15 +290,74 @@ test('normalizes proficiency lists and drops overrides that match class defaults
   assert.deepEqual(
     proficiencyOverride(
       ['Light armor', 'Medium armor', 'Heavy armor', 'Shields'],
-      CLASS_PROFICIENCIES.Barbarian.armor,
+      CLASS_DETAILS.Barbarian.armor,
       ARMOR_PROFICIENCIES
     ),
     ['Light armor', 'Medium armor', 'Heavy armor', 'Shields']
   );
+  assert.deepEqual(proficiencyOverride([], CLASS_DETAILS.Fighter.armor, ARMOR_PROFICIENCIES), []);
+});
+
+test('defines class saving throws, tool proficiencies, skill choices, and starting features', () => {
+  for (const role of CLASSES) {
+    const details = CLASS_DETAILS[role];
+    assert.equal(details.savingThrows.length, 2, `expected 2 saving throws for ${role}`);
+    assert.notEqual(details.savingThrows[0], details.savingThrows[1]);
+    for (const ability of details.savingThrows) {
+      assert.ok(Object.hasOwn(ABILITIES, ability), `invalid save ability ${ability} for ${role}`);
+    }
+    assert.deepEqual(classSavingThrows(role), details.savingThrows);
+    assert.deepEqual(classToolProficiencies(role), details.tools);
+    assert.ok(details.skillChoices.count > 0);
+    assert.ok(details.skillChoices.options.length >= details.skillChoices.count);
+    for (const skill of details.skillChoices.options) {
+      assert.ok(Object.hasOwn(SKILLS, skill), `unknown skill option ${skill} on ${role}`);
+    }
+    assert.ok(classFeaturesFor(role, 1).length > 0, `expected level-1 features for ${role}`);
+  }
+  assert.deepEqual(classSavingThrows('Barbarian'), ['str', 'con']);
+  assert.deepEqual(classSavingThrows('Rogue'), ['dex', 'int']);
+  assert.deepEqual(classSavingThrows('Wizard'), ['int', 'wis']);
+  assert.deepEqual(classSavingThrows(''), []);
+  assert.deepEqual(classSavingThrows('toString'), []);
   assert.deepEqual(
-    proficiencyOverride([], CLASS_PROFICIENCIES.Fighter.armor, ARMOR_PROFICIENCIES),
-    []
+    classFeaturesFor('Barbarian', 1).map(f => f.name),
+    ['Rage', 'Unarmored Defense']
   );
+  assert.deepEqual(classFeaturesFor('Barbarian', 0), []);
+  assert.deepEqual(classFeaturesFor('toString', 5), []);
+
+  // Saving throw proficiency derives from class when unset and respects explicit overrides.
+  const sample = sampleCharacter();
+  assert.equal(characterSavingThrowProficient(sample, 'dex'), true);
+  assert.equal(characterSavingThrowProficient(sample, 'int'), true);
+  assert.equal(characterSavingThrowProficient(sample, 'str'), false);
+  // Sample Rogue: level 4 (+2 prof), DEX 14 (+2), INT 16 (+3), STR 8 (-1).
+  assert.equal(savingThrowBonus(sample, 'dex'), 4);
+  assert.equal(savingThrowBonus(sample, 'int'), 5);
+  assert.equal(savingThrowBonus(sample, 'str'), -1);
+
+  const overriddenSaves = {
+    ...sample,
+    savingThrows: {
+      dex: { proficient: false, adjustment: 1 },
+      wis: { proficient: true, adjustment: 0 },
+    },
+  };
+  assert.equal(characterSavingThrowProficient(overriddenSaves, 'dex'), false);
+  assert.equal(characterSavingThrowProficient(overriddenSaves, 'wis'), true);
+  assert.equal(savingThrowBonus(overriddenSaves, 'dex'), 3);
+  assert.equal(savingThrowBonus(overriddenSaves, 'wis'), 3);
+
+  // Tool proficiencies combine class and background without duplicates.
+  assert.deepEqual(defaultToolProficiencies('Rogue', 'Commercial Pilot'), [
+    "Thieves' tools",
+    'Ship maintenance tools',
+  ]);
+  assert.deepEqual(defaultToolProficiencies('Rogue', 'Criminal'), [
+    "Thieves' tools",
+    'One gaming set',
+  ]);
 });
 
 test('defines standard 5e and Dark Matter 5e backgrounds with valid skills and features', () => {
@@ -315,7 +400,7 @@ test('derives background details, supports custom overrides, and formats charact
     name: 'Commercial Pilot',
     featureName: BACKGROUND_DETAILS['Commercial Pilot'].featureName,
     feature: BACKGROUND_DETAILS['Commercial Pilot'].feature,
-    tools: ['Ship maintenance tools'],
+    tools: ["Thieves' tools", 'Ship maintenance tools'],
     languages: ['One of your choice'],
   });
   assert.equal(hasCustomBackgroundDetails(sample), false);
@@ -331,7 +416,7 @@ test('derives background details, supports custom overrides, and formats charact
     name: 'Commercial Pilot',
     featureName: 'Take-off Checklist',
     feature: 'You know every docking master in the outer rim.',
-    tools: ['Ship maintenance tools'],
+    tools: ["Thieves' tools", 'Ship maintenance tools'],
     languages: ['Common', 'Vect'],
   });
   assert.equal(hasCustomBackgroundDetails(customized), true);
@@ -377,4 +462,77 @@ test('derives background details, supports custom overrides, and formats charact
   assert.equal(textOverride('  Researcher  ', 'Researcher'), undefined);
   assert.equal(textOverride('  Archivist  ', 'Researcher'), 'Archivist');
   assert.equal(textOverride('   ', 'Researcher'), '');
+});
+
+test('derives character Size from ancestry with optional overrides', () => {
+  assert.deepEqual(SIZES, ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan']);
+  for (const ancestry of ANCESTRIES) {
+    assert.equal(ancestryDefaultSize(ancestry), ANCESTRY_SIZES[ancestry]);
+    assert.equal(isCharacterSize(ANCESTRY_SIZES[ancestry]), true);
+  }
+  assert.equal(ancestryDefaultSize('Gnome'), 'Small');
+  assert.equal(ancestryDefaultSize('Human'), 'Medium');
+  assert.equal(ancestryDefaultSize(''), 'Medium');
+  assert.equal(ancestryDefaultSize('toString'), 'Medium');
+  assert.equal(isCharacterSize('Colossal'), false);
+
+  const base = newCharacter();
+  assert.equal(characterSize(base), 'Medium');
+  assert.equal(characterSize({ ...base, ancestry: 'Gnome' }), 'Small');
+  assert.equal(characterSize({ ...base, ancestry: 'Amoeboid', size: 'Small' }), 'Small');
+  assert.equal(characterSize({ ...base, ancestry: 'Gnome', size: 'Medium' }), 'Medium');
+});
+
+test('provides SRD starting equipment by class and background and formats inventory additions', () => {
+  for (const role of CLASSES) {
+    assert.deepEqual(classStartingEquipment(role), CLASS_DETAILS[role].equipment);
+    assert.ok(CLASS_DETAILS[role].equipment.length > 0, `expected starting gear for ${role}`);
+  }
+  assert.deepEqual(classStartingEquipment('Barbarian'), [
+    'Greataxe',
+    '4 Handaxes',
+    "Explorer's Pack",
+    '15 CR',
+  ]);
+  assert.deepEqual(backgroundStartingEquipment('Soldier'), [
+    'Spear',
+    'Shortbow',
+    '20 Arrows',
+    'Gaming Set',
+    "Healer's Kit",
+    'Quiver',
+    "Traveler's Clothes",
+    '14 CR',
+  ]);
+  assert.deepEqual(classStartingEquipment(''), []);
+  assert.deepEqual(classStartingEquipment('toString'), []);
+  assert.deepEqual(backgroundStartingEquipment('Bounty Hunter'), []);
+  assert.deepEqual(backgroundStartingEquipment('toString'), []);
+
+  const barbarianSoldier = startingEquipmentFor('Barbarian', 'Soldier');
+  assert.deepEqual(barbarianSoldier.combined, [
+    'Greataxe',
+    '4 Handaxes',
+    "Explorer's Pack",
+    'Spear',
+    'Shortbow',
+    '20 Arrows',
+    'Gaming Set',
+    "Healer's Kit",
+    'Quiver',
+    "Traveler's Clothes",
+    '29 CR',
+  ]);
+
+  assert.deepEqual(combineStartingEquipment(['Blaster', '10 CR', '15 GP', '25 CR']), [
+    'Blaster',
+    '35 CR',
+    '15 GP',
+  ]);
+  assert.equal(formatStartingEquipment(['Greataxe', '15 CR']), 'Greataxe\n15 CR');
+  assert.equal(appendStartingEquipment('', ['Greataxe', '15 CR']), 'Greataxe\n15 CR');
+  assert.equal(
+    appendStartingEquipment('Blaster\n', ['Greataxe', '15 CR']),
+    'Blaster\nGreataxe\n15 CR'
+  );
 });

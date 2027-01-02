@@ -561,10 +561,12 @@ button[aria-disabled='true'] {
 }
 
 .sheet-tab[aria-current],
+.dialog-tab[aria-selected='true'],
 .sheet-tab:hover {
   color: var(--accent-bright);
 }
-.sheet-tab[aria-current]::after {
+.sheet-tab[aria-current]::after,
+.dialog-tab[aria-selected='true']::after {
   content: '';
   position: absolute;
   inset: auto 0 -2px;
@@ -607,6 +609,9 @@ button[aria-disabled='true'] {
 .stat-card strong {
   font: 600 1.58rem/1 var(--serif);
   font-variant-numeric: lining-nums tabular-nums;
+}
+.stat-sub {
+  margin-top: -2px;
 }
 .hp-card {
   gap: 6px;
@@ -1159,13 +1164,72 @@ textarea::placeholder {
   display: grid;
   gap: 15px;
 }
+.dialog-tabs {
+  margin: -4px 0 0;
+  gap: 0 10px;
+}
+.dialog-tab {
+  padding-inline: 6px;
+}
+.dialog-tabpanel {
+  display: grid;
+  gap: 15px;
+}
+.starting-equipment-list {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset);
+}
+.starting-equipment-row {
+  display: grid;
+  gap: 3px;
+}
+.starting-equipment-row + .starting-equipment-row {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.starting-equipment-row p {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.starting-equipment-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--text);
+}
+.starting-equipment-toggle input[type='checkbox'] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.starting-equipment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 .ability-form-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+
+  .field {
+    span,
+    input {
+      text-align: center;
+    }
+  }
 }
 .field {
   display: grid;

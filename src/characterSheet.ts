@@ -8,19 +8,29 @@ import {
   CLASSES,
   CharacterEditError,
   DARK_MATTER_BACKGROUNDS,
+  SIZES,
   SKILLS,
   STANDARD_BACKGROUNDS,
   WEAPON_PROFICIENCIES,
   abilityModifier,
   adjustHitPoints,
+  ancestryDefaultSize,
   ancestryHasSubtype,
+  appendStartingEquipment,
   backgroundDetails,
   characterBackgroundDetails,
   characterBackgroundImage,
   characterProficiencies,
+  characterSavingThrowProficient,
+  characterSize,
   characterTitle,
+  classDetails,
+  classFeaturesFor,
   classProficiencies,
+  classSavingThrows,
   customBackgroundImage,
+  defaultToolProficiencies,
+  formatStartingEquipment,
   hasCustomBackgroundProficiencies,
   hasCustomProficiencies,
   isCharacter,
@@ -36,10 +46,19 @@ import {
   sampleCharacter,
   savingThrowBonus,
   skillBonus,
+  startingEquipmentFor,
   subclassesForClass,
   textOverride,
 } from '/src/characters.js';
-import type { Ability, Character, SavingThrow, Skill } from '/src/characters.js';
+import type {
+  Ability,
+  Character,
+  CharacterSize,
+  ClassFeature,
+  SavingThrow,
+  Skill,
+} from '/src/characters.js';
+import { v4 } from '/src/uuid.js';
 import { formatModifier } from '/src/dice.js';
 import type { DiceFormula } from '/src/dice.js';
 import { JournalDrafts } from '/src/journalDrafts.js';
@@ -104,6 +123,7 @@ function edited<T>(original: T, draft: T, latest: T): T {
 
 function mergeIdentity(original: Character, draft: Character, latest: Character): Character {
   const maxHp = edited(original.maxHp, draft.maxHp, latest.maxHp);
+  const roleChanged = original.role !== draft.role;
   const abilities = { ...latest.abilities };
   const savingThrows = { ...latest.savingThrows };
   for (const ability of ABILITY_KEYS) {
@@ -115,20 +135,21 @@ function mergeIdentity(original: Character, draft: Character, latest: Character)
     const before = original.savingThrows?.[ability];
     const next = draft.savingThrows?.[ability];
     const current = latest.savingThrows?.[ability];
+    const beforeProficient = characterSavingThrowProficient(original, ability);
+    const nextProficient = characterSavingThrowProficient(draft, ability);
+    const currentProficient = characterSavingThrowProficient(latest, ability);
     savingThrows[ability] = {
-      proficient: edited(
-        before?.proficient ?? false,
-        next?.proficient ?? false,
-        current?.proficient ?? false
-      ),
+      proficient: roleChanged
+        ? nextProficient
+        : edited(beforeProficient, nextProficient, currentProficient),
       adjustment: edited(before?.adjustment ?? 0, next?.adjustment ?? 0, current?.adjustment ?? 0),
     };
   }
   const ancestry = edited(original.ancestry, draft.ancestry, latest.ancestry);
+  const ancestryChanged = original.ancestry !== draft.ancestry;
   const role = edited(original.role, draft.role, latest.role);
   const originalProficiencies = characterProficiencies(original);
   const draftProficiencies = characterProficiencies(draft);
-  const roleChanged = original.role !== draft.role;
   const originalBackground = original.background?.trim() ?? '';
   const draftBackground = draft.background?.trim() ?? '';
   const backgroundChanged = originalBackground !== draftBackground;
@@ -158,7 +179,13 @@ function mergeIdentity(original: Character, draft: Character, latest: Character)
     hp: Math.min(edited(original.hp, draft.hp, latest.hp), maxHp),
     maxHp,
     armor: edited(original.armor, draft.armor, latest.armor),
+    size:
+      ancestryChanged || characterSize(original) !== characterSize(draft)
+        ? draft.size
+        : latest.size,
     speed: edited(original.speed, draft.speed, latest.speed),
+    inventory: edited(original.inventory, draft.inventory, latest.inventory),
+    features: edited(original.features, draft.features, latest.features),
     backgroundImage: edited(
       original.backgroundImage,
       draft.backgroundImage,
@@ -182,7 +209,9 @@ function mergeIdentity(original: Character, draft: Character, latest: Character)
         ? draft.weaponProficiencies
         : latest.weaponProficiencies,
     toolProficiencies:
-      backgroundChanged || !sameProficiencyList(originalBgDetails.tools, draftBgDetails.tools)
+      roleChanged ||
+      backgroundChanged ||
+      !sameProficiencyList(originalBgDetails.tools, draftBgDetails.tools)
         ? draft.toolProficiencies
         : latest.toolProficiencies,
     languages:
@@ -193,10 +222,17 @@ function mergeIdentity(original: Character, draft: Character, latest: Character)
   };
 }
 
-function statCard(label: string, value: string, symbol: Icon, action?: () => void): HTMLElement {
+function statCard(
+  label: string,
+  value: string,
+  symbol: Icon,
+  action?: () => void,
+  subtitle?: string
+): HTMLElement {
   const children = [
     h('span', { className: 'stat-label' }, [icon(symbol), document.createTextNode(label)]),
     h('strong', { textContent: value }),
+    ...(subtitle ? [h('span', { className: 'stat-sub muted', textContent: subtitle })] : []),
   ];
   return action
     ? h(
@@ -430,7 +466,7 @@ export class CharacterSheet {
     const rows = ABILITY_KEYS.map(ability => {
       const label = `${ABILITIES[ability]} saving throw`;
       const modifier = savingThrowBonus(character, ability);
-      const proficient = character.savingThrows?.[ability]?.proficient ?? false;
+      const proficient = characterSavingThrowProficient(character, ability);
       return h('li', {}, [
         h(
           'button',
@@ -499,7 +535,13 @@ export class CharacterSheet {
       statCard('Initiative', formatModifier(initiative), 'bolt', () =>
         this.#d20(initiative, 'Initiative')
       ),
-      statCard('Speed', `${character.speed} ft`, 'speed'),
+      statCard(
+        'Size & Speed',
+        `${character.speed} ft`,
+        'speed',
+        undefined,
+        characterSize(character)
+      ),
     ]);
 
     const skillRows = SKILL_NAMES.map(skill => {
@@ -731,7 +773,19 @@ export class CharacterSheet {
       ancestrySubtype.disabled = !hasSubtype;
     };
     syncAncestrySubtype();
-    ancestry.addEventListener('change', syncAncestrySubtype);
+
+    const currentSize = characterSize(character);
+    const sizeSelect = h(
+      'select',
+      { name: 'size' },
+      SIZES.map(value =>
+        h('option', { value, textContent: value, selected: value === currentSize })
+      )
+    );
+    ancestry.addEventListener('change', () => {
+      syncAncestrySubtype();
+      sizeSelect.value = ancestryDefaultSize(ancestry.value);
+    });
 
     const role = h(
       'select',
@@ -846,7 +900,10 @@ export class CharacterSheet {
 
     const saveInputs = ABILITY_KEYS.map(ability => {
       const current = character.savingThrows?.[ability];
-      const proficient = h('input', { type: 'checkbox', checked: current?.proficient ?? false });
+      const proficient = h('input', {
+        type: 'checkbox',
+        checked: characterSavingThrowProficient(character, ability),
+      });
       const adjustment = h('input', {
         type: 'number',
         min: '-999',
@@ -857,6 +914,40 @@ export class CharacterSheet {
       });
       return { ability, proficient, adjustment };
     });
+    const savingThrowsNote = h('p', { className: 'muted proficiency-note' });
+    const syncSavingThrowsStatus = () => {
+      const selectedRole = role.value;
+      const defaults = classSavingThrows(selectedRole);
+      if (!defaults.length) {
+        savingThrowsNote.textContent = selectedRole
+          ? 'Custom class — choose saving throw proficiencies manually.'
+          : 'Select a class to derive its two saving throw proficiencies.';
+        resetSavingThrows.hidden = true;
+        return;
+      }
+      const isCustom = saveInputs.some(
+        ({ ability, proficient }) => proficient.checked !== defaults.includes(ability)
+      );
+      savingThrowsNote.textContent = isCustom
+        ? `Customized from ${selectedRole} defaults (${defaults.map(a => ABILITIES[a]).join(' and ')}).`
+        : `${selectedRole} grants ${defaults.map(a => ABILITIES[a]).join(' and ')} saving throws.`;
+      resetSavingThrows.hidden = !isCustom;
+    };
+    const applyClassSavingThrows = (selectedRole: string) => {
+      const defaults = classSavingThrows(selectedRole);
+      for (const { ability, proficient } of saveInputs) {
+        proficient.checked = defaults.includes(ability);
+      }
+      syncSavingThrowsStatus();
+    };
+    const resetSavingThrows = button('Reset saves', 'button subtle compact', () => {
+      applyClassSavingThrows(role.value);
+      saveInputs[0].proficient.focus();
+    });
+    syncSavingThrowsStatus();
+    for (const { proficient } of saveInputs) {
+      proficient.addEventListener('change', syncSavingThrowsStatus);
+    }
 
     const checkboxes = SKILL_NAMES.map(skill =>
       h('input', {
@@ -875,6 +966,20 @@ export class CharacterSheet {
     for (const [skill, checkbox] of skillByName) {
       checkbox.addEventListener('change', () => appliedBackgroundSkills.delete(skill));
     }
+    const classSkillsNote = h('p', { className: 'muted proficiency-note' });
+    const syncClassSkillsNote = () => {
+      const details = classDetails(role.value);
+      if (!details) {
+        classSkillsNote.textContent = '';
+        classSkillsNote.hidden = true;
+        return;
+      }
+      const { count, options } = details.skillChoices;
+      const list = options.length === SKILL_NAMES.length ? 'any skill' : options.join(', ');
+      classSkillsNote.textContent = `${role.value}: choose ${count} from ${list}.`;
+      classSkillsNote.hidden = false;
+    };
+    syncClassSkillsNote();
     const backgroundSkillsNote = h('p', { className: 'muted proficiency-note' });
     const syncBackgroundSkillsNote = () => {
       const preset = backgroundDetails(resolvedBackgroundName());
@@ -914,7 +1019,8 @@ export class CharacterSheet {
       maxLength: 2000,
       placeholder: 'Describe your background feature…',
     });
-    const backgroundDetailsNote = h('p', { className: 'muted proficiency-note' });
+    const backgroundFeatureNote = h('p', { className: 'muted proficiency-note' });
+    const backgroundToolsNote = h('p', { className: 'muted proficiency-note' });
     const readFormBackgroundDetails = () => ({
       featureName: backgroundFeatureNameInput.value.trim(),
       feature: backgroundFeatureInput.value.trim(),
@@ -922,30 +1028,54 @@ export class CharacterSheet {
       languages: normalizeProficiencyList(parseProficiencyText(languagesInput.value)),
     });
     const syncBackgroundStatus = () => {
-      const selected = backgroundSelect.value;
-      const preset = backgroundDetails(selected);
+      const selectedBg = backgroundSelect.value;
+      const preset = backgroundDetails(selectedBg);
+      const selectedRole = role.value;
+      const current = readFormBackgroundDetails();
       if (!preset) {
-        backgroundDetailsNote.textContent =
-          selected === CUSTOM_BACKGROUND_VALUE
-            ? 'Custom background — enter tools, languages, and feature details.'
-            : 'Select a background to auto-fill skills, tools, languages, and feature.';
-        resetBackgroundDetails.hidden = true;
+        const isCustomOption = selectedBg === CUSTOM_BACKGROUND_VALUE;
+        backgroundFeatureNote.textContent = isCustomOption
+          ? 'Custom background — enter a feature name and description.'
+          : 'Select a background to auto-fill its feature.';
+        resetBackgroundFeature.hidden = true;
+      } else {
+        const customFeature =
+          current.featureName !== preset.featureName || current.feature !== preset.feature;
+        backgroundFeatureNote.textContent = customFeature
+          ? `Customized from ${selectedBg} defaults.`
+          : `Using ${selectedBg} defaults.`;
+        resetBackgroundFeature.hidden = !customFeature;
+      }
+
+      const defaultTools = defaultToolProficiencies(selectedRole, selectedBg);
+      const defaultLanguages = preset?.languages ?? [];
+      const sources = [
+        isCharacterClass(selectedRole) ? selectedRole : '',
+        preset ? selectedBg : '',
+      ].filter(Boolean);
+      if (!sources.length) {
+        backgroundToolsNote.textContent =
+          selectedBg === CUSTOM_BACKGROUND_VALUE
+            ? 'Custom background — enter tool proficiencies and languages.'
+            : 'Select a class or background to auto-fill tools and languages.';
+        resetBackgroundTools.hidden = true;
         return;
       }
-      const current = readFormBackgroundDetails();
-      const isCustom =
-        current.featureName !== preset.featureName ||
-        current.feature !== preset.feature ||
-        !sameProficiencyList(current.tools, preset.tools) ||
-        !sameProficiencyList(current.languages, preset.languages);
-      backgroundDetailsNote.textContent = isCustom
-        ? `Customized from ${selected} defaults.`
-        : `Using ${selected} defaults.`;
-      resetBackgroundDetails.hidden = !isCustom;
+      const customTools =
+        !sameProficiencyList(current.tools, defaultTools) ||
+        !sameProficiencyList(current.languages, defaultLanguages);
+      const sourceLabel = sources.join(' · ');
+      backgroundToolsNote.textContent = customTools
+        ? `Customized from ${sourceLabel} defaults.`
+        : `Using ${sourceLabel} defaults.`;
+      resetBackgroundTools.hidden = !customTools;
     };
-    const applyBackgroundDefaults = (selected: string, updateSkills: boolean) => {
+    const applyBackgroundDefaults = (
+      selected: string,
+      options: { skills?: boolean; feature?: boolean; tools?: boolean }
+    ) => {
       const preset = backgroundDetails(selected);
-      if (updateSkills) {
+      if (options.skills) {
         for (const skill of appliedBackgroundSkills) {
           const box = skillByName.get(skill);
           if (box) box.checked = false;
@@ -959,26 +1089,26 @@ export class CharacterSheet {
           }
         }
       }
-      toolProficienciesInput.value = (preset?.tools ?? []).join(', ');
-      languagesInput.value = (preset?.languages ?? []).join(', ');
-      backgroundFeatureNameInput.value = preset?.featureName ?? '';
-      backgroundFeatureInput.value = preset?.feature ?? '';
+      if (options.tools) {
+        toolProficienciesInput.value = defaultToolProficiencies(role.value, selected).join(', ');
+        languagesInput.value = (preset?.languages ?? []).join(', ');
+      }
+      if (options.feature) {
+        backgroundFeatureNameInput.value = preset?.featureName ?? '';
+        backgroundFeatureInput.value = preset?.feature ?? '';
+      }
       syncBackgroundSkillsNote();
       syncBackgroundStatus();
     };
-    const resetBackgroundDetails = button(
-      'Reset to background defaults',
-      'button subtle compact',
-      () => {
-        applyBackgroundDefaults(backgroundSelect.value, false);
-        backgroundFeatureNameInput.focus();
-      }
-    );
-    syncBackgroundStatus();
-    backgroundSelect.addEventListener('change', () => {
-      syncCustomBackgroundField();
-      applyBackgroundDefaults(backgroundSelect.value, true);
+    const resetBackgroundFeature = button('Reset feature', 'button subtle compact', () => {
+      applyBackgroundDefaults(backgroundSelect.value, { feature: true });
+      backgroundFeatureNameInput.focus();
     });
+    const resetBackgroundTools = button('Reset tools & languages', 'button subtle compact', () => {
+      applyBackgroundDefaults(backgroundSelect.value, { tools: true });
+      toolProficienciesInput.focus();
+    });
+    syncBackgroundStatus();
     for (const input of [
       toolProficienciesInput,
       languagesInput,
@@ -1072,9 +1202,239 @@ export class CharacterSheet {
       armorCheckboxes[0].focus();
     });
     syncProficiencyStatus();
+
+    const startingEquipmentList = h('div', { className: 'starting-equipment-list' });
+    const startingEquipmentStatus = h('p', {
+      className: 'muted proficiency-note',
+      role: 'status',
+    });
+    const applyStartingOnCreate = h('input', {
+      type: 'checkbox',
+      name: 'applyStartingEquipment',
+      checked: true,
+    });
+    const applyStartingOnCreateField = h('label', { className: 'starting-equipment-toggle' }, [
+      applyStartingOnCreate,
+      document.createTextNode('Populate Inventory with starting equipment'),
+    ]);
+    let stagedInventory: { mode: 'add' | 'replace'; value: string; count: number } | null = null;
+    const addStartingButton = button('Add to inventory', 'button subtle compact', () => {
+      const { combined } = startingEquipmentFor(role.value, resolvedBackgroundName());
+      if (!combined.length) return;
+      stagedInventory = {
+        mode: 'add',
+        value: appendStartingEquipment(character.inventory, combined),
+        count: combined.length,
+      };
+      syncStartingEquipment();
+    });
+    const replaceStartingButton = button('Replace inventory', 'button subtle compact', () => {
+      const { combined } = startingEquipmentFor(role.value, resolvedBackgroundName());
+      if (!combined.length) return;
+      stagedInventory = {
+        mode: 'replace',
+        value: formatStartingEquipment(combined),
+        count: combined.length,
+      };
+      syncStartingEquipment();
+    });
+    const undoStartingButton = button('Undo', 'button text-button', () => {
+      stagedInventory = null;
+      syncStartingEquipment();
+      addStartingButton.focus();
+    });
+    const existingEquipmentActions = h('div', { className: 'starting-equipment-actions' }, [
+      addStartingButton,
+      replaceStartingButton,
+      undoStartingButton,
+    ]);
+    const syncStartingEquipment = () => {
+      const selectedRole = role.value.trim();
+      const selectedBackground = resolvedBackgroundName();
+      const { classItems, backgroundItems, combined } = startingEquipmentFor(
+        selectedRole,
+        selectedBackground
+      );
+      const rows: HTMLElement[] = [];
+      if (classItems.length) {
+        rows.push(
+          h('div', { className: 'starting-equipment-row' }, [
+            h('span', { className: 'small-label proficiency-label', textContent: selectedRole }),
+            h('p', { textContent: classItems.join(', ') }),
+          ])
+        );
+      }
+      if (backgroundItems.length) {
+        rows.push(
+          h('div', { className: 'starting-equipment-row' }, [
+            h('span', {
+              className: 'small-label proficiency-label',
+              textContent: selectedBackground,
+            }),
+            h('p', { textContent: backgroundItems.join(', ') }),
+          ])
+        );
+      }
+      if (rows.length) {
+        startingEquipmentList.replaceChildren(...rows);
+      } else {
+        startingEquipmentList.replaceChildren(
+          h('p', {
+            className: 'muted',
+            textContent: 'Select a class or background to preview SRD starting equipment.',
+          })
+        );
+      }
+
+      const hasItems = combined.length > 0;
+      if (existing) {
+        addStartingButton.disabled = !hasItems;
+        replaceStartingButton.disabled = !hasItems;
+        undoStartingButton.hidden = !stagedInventory;
+        startingEquipmentStatus.textContent = stagedInventory
+          ? stagedInventory.mode === 'add'
+            ? `Will add ${stagedInventory.count} starting items to Inventory when you save.`
+            : `Will replace Inventory with ${stagedInventory.count} starting items when you save.`
+          : hasItems
+            ? `${combined.length} combined starting items ready to apply to Inventory.`
+            : '';
+        startingEquipmentStatus.hidden = !startingEquipmentStatus.textContent;
+      } else {
+        applyStartingOnCreateField.hidden = !hasItems;
+        startingEquipmentStatus.textContent =
+          hasItems && applyStartingOnCreate.checked
+            ? `${combined.length} starting items will be added to Inventory on create.`
+            : '';
+        startingEquipmentStatus.hidden = !startingEquipmentStatus.textContent;
+      }
+    };
+    syncStartingEquipment();
+    applyStartingOnCreate.addEventListener('change', syncStartingEquipment);
+
+    const classFeaturesPreview = h('div', { className: 'starting-equipment-list' });
+    const classFeaturesStatus = h('p', {
+      className: 'muted proficiency-note',
+      role: 'status',
+    });
+    const applyClassFeaturesOnCreate = h('input', {
+      type: 'checkbox',
+      name: 'applyClassFeatures',
+      checked: true,
+    });
+    const applyClassFeaturesOnCreateField = h('label', { className: 'starting-equipment-toggle' }, [
+      applyClassFeaturesOnCreate,
+      document.createTextNode('Add starting class features to Features tab'),
+    ]);
+    let stagedFeatures: ClassFeature[] | null = null;
+    const missingClassFeatures = () => {
+      const currentLevel = Number.isFinite(level.valueAsNumber) ? level.valueAsNumber : 1;
+      const existingNames = new Set(
+        (character.features ?? []).map(feature => feature.name.trim().toLowerCase())
+      );
+      return classFeaturesFor(role.value, currentLevel).filter(
+        template => !existingNames.has(template.name.trim().toLowerCase())
+      );
+    };
+    const addClassFeaturesButton = button(
+      'Add missing class features',
+      'button subtle compact',
+      () => {
+        const missing = missingClassFeatures();
+        if (!missing.length) return;
+        stagedFeatures = [
+          ...(character.features ?? []),
+          ...missing.map(
+            (template): ClassFeature => ({
+              id: v4(),
+              name: template.name,
+              description: template.description,
+              rolls: template.rolls ? [...template.rolls] : [],
+            })
+          ),
+        ];
+        syncClassFeatures();
+      }
+    );
+    const undoClassFeaturesButton = button('Undo', 'button text-button', () => {
+      stagedFeatures = null;
+      syncClassFeatures();
+      addClassFeaturesButton.focus();
+    });
+    const existingClassFeatureActions = h('div', { className: 'starting-equipment-actions' }, [
+      addClassFeaturesButton,
+      undoClassFeaturesButton,
+    ]);
+    const syncClassFeatures = () => {
+      const selectedRole = role.value.trim();
+      const currentLevel = Number.isFinite(level.valueAsNumber) ? level.valueAsNumber : 1;
+      const templates = classFeaturesFor(selectedRole, currentLevel);
+      if (templates.length) {
+        classFeaturesPreview.replaceChildren(
+          h('div', { className: 'starting-equipment-row' }, [
+            h('span', { className: 'small-label proficiency-label', textContent: selectedRole }),
+            h('p', { textContent: templates.map(item => item.name).join(', ') }),
+          ])
+        );
+      } else {
+        classFeaturesPreview.replaceChildren(
+          h('p', {
+            className: 'muted',
+            textContent: 'Select a class to preview starting class features.',
+          })
+        );
+      }
+      if (existing) {
+        const missing = missingClassFeatures();
+        addClassFeaturesButton.disabled = missing.length === 0;
+        undoClassFeaturesButton.hidden = !stagedFeatures;
+        classFeaturesStatus.textContent = stagedFeatures
+          ? `Will add ${stagedFeatures.length - (character.features?.length ?? 0)} class features when you save.`
+          : templates.length === 0
+            ? ''
+            : missing.length === 0
+              ? 'All starting class features are already on the Features tab.'
+              : `${missing.length} starting class ${missing.length === 1 ? 'feature' : 'features'} not yet on the Features tab.`;
+        classFeaturesStatus.hidden = !classFeaturesStatus.textContent;
+      } else {
+        applyClassFeaturesOnCreateField.hidden = templates.length === 0;
+        classFeaturesStatus.textContent =
+          templates.length > 0 && applyClassFeaturesOnCreate.checked
+            ? `${templates.length} class features will be added to the Features tab on create.`
+            : '';
+        classFeaturesStatus.hidden = !classFeaturesStatus.textContent;
+      }
+    };
+    syncClassFeatures();
+    applyClassFeaturesOnCreate.addEventListener('change', syncClassFeatures);
+    level.addEventListener('input', () => {
+      stagedFeatures = null;
+      syncClassFeatures();
+    });
+
+    backgroundSelect.addEventListener('change', () => {
+      syncCustomBackgroundField();
+      applyBackgroundDefaults(backgroundSelect.value, {
+        skills: true,
+        feature: true,
+        tools: true,
+      });
+      stagedInventory = null;
+      syncStartingEquipment();
+    });
     role.addEventListener('change', () => {
       syncSubclass();
+      applyClassSavingThrows(role.value);
+      syncClassSkillsNote();
       applyClassProficiencies(role.value);
+      toolProficienciesInput.value = defaultToolProficiencies(
+        role.value,
+        backgroundSelect.value
+      ).join(', ');
+      syncBackgroundStatus();
+      stagedInventory = null;
+      stagedFeatures = null;
+      syncStartingEquipment();
+      syncClassFeatures();
     });
     for (const checkbox of [...armorCheckboxes, ...weaponCheckboxes]) {
       checkbox.addEventListener('change', syncProficiencyStatus);
@@ -1106,105 +1466,233 @@ export class CharacterSheet {
     }
 
     const saveError = h('p', { className: 'field-error', role: 'alert', hidden: true });
-    const form = h('form', { className: 'sheet-form', autocomplete: 'off' }, [
-      h('div', { className: 'form-grid' }, [
-        labelInput('Name', name, 'field-wide'),
-        labelInput('Ancestry', ancestry, 'field-wide'),
-        ancestrySubtypeField,
-        labelInput('Class', role, 'field-wide'),
-        labelInput('Subclass', subclass, 'field-wide'),
-        labelInput('Background', backgroundSelect, 'field-full'),
-        customBackgroundField,
-        labelInput('Level', level),
-        labelInput('Current HP', hp),
-        labelInput('Maximum HP', maxHp),
-        labelInput('Armor Class', armor),
-        labelInput('Speed (ft)', speed),
-      ]),
-      h('div', { className: 'background-field' }, [
-        labelInput('Sheet background image', backgroundFile),
-        removeBackground,
-      ]),
-      h('fieldset', {}, [
-        h('legend', { textContent: 'Ability scores' }),
-        h(
+    const editTabs = [
+      {
+        id: 'general',
+        label: 'General',
+        panel: h(
           'div',
-          { className: 'form-grid ability-form-grid' },
-          ABILITY_KEYS.map((key, index) => labelInput(ABILITIES[key], scores[index]))
+          {
+            className: 'dialog-tabpanel',
+            id: 'edit-panel-general',
+            role: 'tabpanel',
+            dataset: { editPanel: 'general' },
+          },
+          [
+            h('div', { className: 'form-grid' }, [
+              labelInput('Name', name, 'field-wide'),
+              labelInput('Ancestry', ancestry, 'field-wide'),
+              ancestrySubtypeField,
+              labelInput('Class', role, 'field-wide'),
+              labelInput('Subclass', subclass, 'field-wide'),
+              labelInput('Background', backgroundSelect, 'field-full'),
+              customBackgroundField,
+              labelInput('Level', level),
+              labelInput('Current HP', hp),
+              labelInput('Maximum HP', maxHp),
+              labelInput('Armor Class', armor),
+              labelInput('Size', sizeSelect, 'field-wide'),
+              labelInput('Speed (ft)', speed, 'field-wide'),
+            ]),
+            h('div', { className: 'background-field' }, [
+              labelInput('Sheet background image', backgroundFile),
+              removeBackground,
+            ]),
+            h('fieldset', { className: 'proficiency-fieldset' }, [
+              h('legend', { textContent: 'Background feature' }),
+              h('div', { className: 'proficiency-status' }, [
+                backgroundFeatureNote,
+                resetBackgroundFeature,
+              ]),
+              labelInput('Feature name', backgroundFeatureNameInput),
+              labelInput('Feature description', backgroundFeatureInput),
+            ]),
+          ]
         ),
-      ]),
-      h('fieldset', {}, [
-        h('legend', { textContent: 'Saving throw proficiencies' }),
-        h(
+      },
+      {
+        id: 'abilities',
+        label: 'Abilities & Skills',
+        panel: h(
           'div',
-          { className: 'save-settings' },
-          saveInputs.map(({ ability, proficient, adjustment }) =>
-            h('div', { className: 'save-setting' }, [
-              h('label', {}, [proficient, document.createTextNode(ABILITIES[ability])]),
-              labelInput(`${ABILITIES[ability]} adjustment`, adjustment),
-            ])
-          )
+          {
+            className: 'dialog-tabpanel',
+            id: 'edit-panel-abilities',
+            role: 'tabpanel',
+            hidden: true,
+            dataset: { editPanel: 'abilities' },
+          },
+          [
+            h('fieldset', {}, [
+              h('legend', { textContent: 'Ability scores' }),
+              h(
+                'div',
+                { className: 'form-grid ability-form-grid' },
+                ABILITY_KEYS.map((key, index) => labelInput(ABILITIES[key], scores[index]))
+              ),
+            ]),
+            h('fieldset', { className: 'proficiency-fieldset' }, [
+              h('legend', { textContent: 'Saving throw proficiencies' }),
+              h('div', { className: 'proficiency-status' }, [savingThrowsNote, resetSavingThrows]),
+              h(
+                'div',
+                { className: 'save-settings' },
+                saveInputs.map(({ ability, proficient, adjustment }) =>
+                  h('div', { className: 'save-setting' }, [
+                    h('label', {}, [proficient, document.createTextNode(ABILITIES[ability])]),
+                    labelInput(`Adjustment`, adjustment),
+                  ])
+                )
+              ),
+            ]),
+            h('fieldset', {}, [
+              h('legend', { textContent: 'Skill proficiencies' }),
+              classSkillsNote,
+              backgroundSkillsNote,
+              h(
+                'div',
+                { className: 'checkbox-grid' },
+                SKILL_NAMES.map((skill, index) =>
+                  h('label', {}, [checkboxes[index], document.createTextNode(skill)])
+                )
+              ),
+            ]),
+          ]
         ),
-      ]),
-      h('fieldset', {}, [
-        h('legend', { textContent: 'Skill proficiencies' }),
-        backgroundSkillsNote,
-        h(
+      },
+      {
+        id: 'proficiencies',
+        label: 'Proficiencies & Gear',
+        panel: h(
           'div',
-          { className: 'checkbox-grid' },
-          SKILL_NAMES.map((skill, index) =>
-            h('label', {}, [checkboxes[index], document.createTextNode(skill)])
-          )
+          {
+            className: 'dialog-tabpanel',
+            id: 'edit-panel-proficiencies',
+            role: 'tabpanel',
+            hidden: true,
+            dataset: { editPanel: 'proficiencies' },
+          },
+          [
+            h('fieldset', { className: 'proficiency-fieldset' }, [
+              h('legend', { textContent: 'Armor & weapon proficiencies' }),
+              h('div', { className: 'proficiency-status' }, [proficiencyNote, resetProficiencies]),
+              h('div', { className: 'proficiency-editor-group' }, [
+                h('span', { className: 'small-label proficiency-label', textContent: 'Armor' }),
+                h(
+                  'div',
+                  { className: 'checkbox-grid proficiency-checkbox-grid' },
+                  ARMOR_PROFICIENCIES.map((armorType, index) =>
+                    h('label', {}, [armorCheckboxes[index], document.createTextNode(armorType)])
+                  )
+                ),
+              ]),
+              h('div', { className: 'proficiency-editor-group' }, [
+                h('span', { className: 'small-label proficiency-label', textContent: 'Weapons' }),
+                h(
+                  'div',
+                  { className: 'checkbox-grid proficiency-checkbox-grid' },
+                  WEAPON_PROFICIENCIES.map((weaponType, index) =>
+                    h('label', {}, [weaponCheckboxes[index], document.createTextNode(weaponType)])
+                  )
+                ),
+                labelInput('Specific weapons (comma-separated)', specificWeapons),
+              ]),
+            ]),
+            h('fieldset', { className: 'proficiency-fieldset' }, [
+              h('legend', { textContent: 'Tools & languages' }),
+              h('div', { className: 'proficiency-status' }, [
+                backgroundToolsNote,
+                resetBackgroundTools,
+              ]),
+              h('div', { className: 'entry-form-grid' }, [
+                labelInput('Tool proficiencies (comma-separated)', toolProficienciesInput),
+                labelInput('Languages (comma-separated)', languagesInput),
+              ]),
+            ]),
+            h('fieldset', { className: 'proficiency-fieldset' }, [
+              h('legend', { textContent: 'Starting equipment' }),
+              startingEquipmentList,
+              existing ? existingEquipmentActions : applyStartingOnCreateField,
+              startingEquipmentStatus,
+            ]),
+            h('fieldset', { className: 'proficiency-fieldset' }, [
+              h('legend', { textContent: 'Starting class features' }),
+              classFeaturesPreview,
+              existing ? existingClassFeatureActions : applyClassFeaturesOnCreateField,
+              classFeaturesStatus,
+            ]),
+          ]
         ),
-      ]),
-      h('fieldset', { className: 'proficiency-fieldset' }, [
-        h('legend', { textContent: 'Armor & weapon proficiencies' }),
-        h('div', { className: 'proficiency-status' }, [proficiencyNote, resetProficiencies]),
-        h('div', { className: 'proficiency-editor-group' }, [
-          h('span', { className: 'small-label proficiency-label', textContent: 'Armor' }),
-          h(
-            'div',
-            { className: 'checkbox-grid proficiency-checkbox-grid' },
-            ARMOR_PROFICIENCIES.map((armorType, index) =>
-              h('label', {}, [armorCheckboxes[index], document.createTextNode(armorType)])
-            )
-          ),
-        ]),
-        h('div', { className: 'proficiency-editor-group' }, [
-          h('span', { className: 'small-label proficiency-label', textContent: 'Weapons' }),
-          h(
-            'div',
-            { className: 'checkbox-grid proficiency-checkbox-grid' },
-            WEAPON_PROFICIENCIES.map((weaponType, index) =>
-              h('label', {}, [weaponCheckboxes[index], document.createTextNode(weaponType)])
-            )
-          ),
-          labelInput('Specific weapons (comma-separated)', specificWeapons),
-        ]),
-      ]),
-      h('fieldset', { className: 'proficiency-fieldset' }, [
-        h('legend', { textContent: 'Background details' }),
-        h('div', { className: 'proficiency-status' }, [
-          backgroundDetailsNote,
-          resetBackgroundDetails,
-        ]),
-        h('div', { className: 'entry-form-grid' }, [
-          labelInput('Tool proficiencies (comma-separated)', toolProficienciesInput),
-          labelInput('Languages (comma-separated)', languagesInput),
-        ]),
-        labelInput('Background feature name', backgroundFeatureNameInput),
-        labelInput('Background feature description', backgroundFeatureInput),
-      ]),
+      },
+    ];
+
+    const tabButtons: HTMLButtonElement[] = [];
+    const selectEditTab = (targetId: string, moveFocus = false) => {
+      editTabs.forEach((tab, index) => {
+        const active = tab.id === targetId;
+        tab.panel.hidden = !active;
+        const tabButton = tabButtons[index];
+        tabButton.setAttribute('aria-selected', String(active));
+        tabButton.tabIndex = active ? 0 : -1;
+        if (active && moveFocus) tabButton.focus();
+      });
+    };
+    editTabs.forEach((tab, index) => {
+      const tabButton = h('button', {
+        type: 'button',
+        className: 'sheet-tab dialog-tab',
+        id: `edit-tab-${tab.id}`,
+        role: 'tab',
+        tabIndex: index === 0 ? 0 : -1,
+        textContent: tab.label,
+        onclick: () => selectEditTab(tab.id),
+      });
+      tabButton.setAttribute('aria-selected', String(index === 0));
+      tabButton.setAttribute('aria-controls', tab.panel.id);
+      tab.panel.setAttribute('aria-labelledby', tabButton.id);
+      tabButton.addEventListener('keydown', event => {
+        let nextIndex = -1;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % editTabs.length;
+        else if (event.key === 'ArrowLeft')
+          nextIndex = (index - 1 + editTabs.length) % editTabs.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = editTabs.length - 1;
+        if (nextIndex !== -1) {
+          event.preventDefault();
+          selectEditTab(editTabs[nextIndex].id, true);
+        }
+      });
+      tabButtons.push(tabButton);
+    });
+    const tabList = h(
+      'div',
+      {
+        className: 'sheet-tabs dialog-tabs',
+        role: 'tablist',
+        ariaLabel: 'Edit character sections',
+      },
+      tabButtons
+    );
+
+    const form = h('form', { className: 'sheet-form', autocomplete: 'off', noValidate: true }, [
+      tabList,
+      ...editTabs.map(tab => tab.panel),
       saveError,
       actions,
     ]);
+    const focusInvalid = (control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => {
+      const panelId = control.closest<HTMLElement>('[data-edit-panel]')?.dataset.editPanel;
+      if (panelId) selectEditTab(panelId);
+      control.reportValidity();
+      control.focus();
+    };
     name.addEventListener('input', () => name.setCustomValidity(''));
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (save.disabled) return;
       if (!name.value.trim()) {
         name.setCustomValidity('Enter a character name.');
-        name.reportValidity();
+        focusInvalid(name);
         return;
       }
       if (
@@ -1212,21 +1700,56 @@ export class CharacterSheet {
         !customBackgroundName.value.trim()
       ) {
         customBackgroundName.setCustomValidity('Enter a custom background name.');
-        customBackgroundName.reportValidity();
+        focusInvalid(customBackgroundName);
         return;
+      }
+      for (const control of form.elements) {
+        if (
+          (control instanceof HTMLInputElement ||
+            control instanceof HTMLSelectElement ||
+            control instanceof HTMLTextAreaElement) &&
+          !control.disabled &&
+          !control.checkValidity()
+        ) {
+          focusInvalid(control);
+          return;
+        }
       }
       save.disabled = backgroundFile.disabled = removeBackground.disabled = true;
       const file = backgroundFile.files?.[0];
+      const selectedAncestry = ancestry.value.trim();
       const selectedRole = role.value.trim();
       const roleDefaults = classProficiencies(selectedRole);
       const editedProficiencies = readFormProficiencies();
       const selectedBackground = resolvedBackgroundName();
       const backgroundPreset = backgroundDetails(selectedBackground);
       const editedBackground = readFormBackgroundDetails();
+      const selectedSize = sizeSelect.value as CharacterSize;
+      const startingItems = startingEquipmentFor(selectedRole, selectedBackground).combined;
+      const nextInventory = existing
+        ? stagedInventory
+          ? stagedInventory.value
+          : character.inventory
+        : applyStartingOnCreate.checked && startingItems.length
+          ? formatStartingEquipment(startingItems)
+          : character.inventory;
+      const startingFeatureTemplates = classFeaturesFor(selectedRole, level.valueAsNumber);
+      const nextFeatures = existing
+        ? (stagedFeatures ?? character.features)
+        : applyClassFeaturesOnCreate.checked && startingFeatureTemplates.length
+          ? startingFeatureTemplates.map(
+              (template): ClassFeature => ({
+                id: v4(),
+                name: template.name,
+                description: template.description,
+                rolls: template.rolls ? [...template.rolls] : [],
+              })
+            )
+          : character.features;
       const draft: Character = {
         ...character,
         name: name.value.trim(),
-        ancestry: ancestry.value.trim(),
+        ancestry: selectedAncestry,
         ancestrySubtype: ancestryHasSubtype(ancestry.value) ? ancestrySubtype.value.trim() : '',
         role: selectedRole,
         subclass: subclass.value.trim(),
@@ -1240,7 +1763,10 @@ export class CharacterSheet {
         hp: hp.valueAsNumber,
         maxHp: maxHp.valueAsNumber,
         armor: armor.valueAsNumber,
+        size: selectedSize === ancestryDefaultSize(selectedAncestry) ? undefined : selectedSize,
         speed: speed.valueAsNumber,
+        inventory: nextInventory,
+        features: nextFeatures,
         backgroundImage: backgroundRemoved ? null : character.backgroundImage,
         abilities: Object.fromEntries(
           ABILITY_KEYS.map((key, index) => [key, scores[index].valueAsNumber])
@@ -1267,7 +1793,7 @@ export class CharacterSheet {
         ),
         toolProficiencies: proficiencyOverride(
           editedBackground.tools,
-          backgroundPreset?.tools ?? []
+          defaultToolProficiencies(selectedRole, selectedBackground)
         ),
         languages: proficiencyOverride(
           editedBackground.languages,
@@ -1280,7 +1806,7 @@ export class CharacterSheet {
         save.disabled = backgroundFile.disabled = removeBackground.disabled = false;
         if (form.isConnected && this.#dialog.open) {
           backgroundFile.setCustomValidity('Choose a readable JPEG, PNG, or WebP image.');
-          backgroundFile.reportValidity();
+          focusInvalid(backgroundFile);
         }
         return;
       }
@@ -1308,6 +1834,9 @@ export class CharacterSheet {
       if (!form.isConnected || !this.#dialog.open) return;
       save.disabled = backgroundFile.disabled = removeBackground.disabled = false;
       if (saved) {
+        if (existing && stagedInventory) {
+          this.#drafts.set(character.id, 'inventory', null);
+        }
         void this.#save(() => localStorage.setItem(ACTIVE_KEY, this.#activeId));
         this.#dialog.close();
         this.#render();
