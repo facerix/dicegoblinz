@@ -1221,7 +1221,8 @@ textarea::placeholder {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
-.ability-form-grid {
+.ability-form-grid,
+.save-settings {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 
   .field {
@@ -1255,21 +1256,31 @@ textarea::placeholder {
   opacity: 0.55;
   cursor: not-allowed;
 }
-.entry-form-grid,
-.save-settings {
+.entry-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 10px;
 }
 .save-setting {
   display: grid;
-  gap: 6px;
+  min-width: 0;
+  align-content: start;
+  gap: 10px;
 }
-.save-setting > label:first-child {
-  display: flex;
-  align-items: center;
+.save-proficient {
+  display: grid;
+  justify-items: center;
   gap: 6px;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 630;
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+}
+.save-setting .field > span {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
 }
 .sheet-form textarea {
   padding: 9px;

@@ -996,6 +996,7 @@ export class CharacterSheet {
         step: '1',
         value: current?.adjustment ? String(current.adjustment) : '',
         placeholder: '0',
+        ariaLabel: `${ABILITIES[ability]} saving throw adjustment`,
       });
       return { ability, proficient, adjustment };
     });
@@ -1667,11 +1668,14 @@ export class CharacterSheet {
               h('div', { className: 'proficiency-status' }, [savingThrowsNote, resetSavingThrows]),
               h(
                 'div',
-                { className: 'save-settings' },
+                { className: 'form-grid save-settings' },
                 saveInputs.map(({ ability, proficient, adjustment }) =>
                   h('div', { className: 'save-setting' }, [
-                    h('label', {}, [proficient, document.createTextNode(ABILITIES[ability])]),
-                    labelInput(`Adjustment`, adjustment),
+                    h('label', { className: 'save-proficient' }, [
+                      h('span', { textContent: ABILITIES[ability] }),
+                      proficient,
+                    ]),
+                    labelInput('Adjustment', adjustment),
                   ])
                 )
               ),
