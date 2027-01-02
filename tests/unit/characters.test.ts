@@ -11,6 +11,7 @@ import {
   CLASSES,
   CLASS_DETAILS,
   DARK_MATTER_BACKGROUNDS,
+  KADE_ACADEMY_BACKGROUNDS,
   SIZES,
   SKILLS,
   STANDARD_BACKGROUNDS,
@@ -19,6 +20,7 @@ import {
   ancestryHasSubtype,
   appendStartingEquipment,
   backgroundDetails,
+  backgroundFeaturesFor,
   backgroundStartingEquipment,
   characterBackgroundDetails,
   characterBackgroundImage,
@@ -29,6 +31,7 @@ import {
   classBackgroundImage,
   classDetails,
   classFeaturesFor,
+  classHitDie,
   classProficiencies,
   classSavingThrows,
   classStartingEquipment,
@@ -51,6 +54,8 @@ import {
   sampleCharacter,
   savingThrowBonus,
   startingEquipmentFor,
+  startingFeaturesFor,
+  startingHitPoints,
   subclassesForClass,
   textOverride,
 } from '../../src/characters.ts';
@@ -361,23 +366,126 @@ test('defines class saving throws, tool proficiencies, skill choices, and starti
 });
 
 test('defines standard 5e and Dark Matter 5e backgrounds with valid skills and features', () => {
-  assert.deepEqual(BACKGROUNDS, [...DARK_MATTER_BACKGROUNDS, ...STANDARD_BACKGROUNDS]);
+  assert.deepEqual(BACKGROUNDS, [
+    ...KADE_ACADEMY_BACKGROUNDS,
+    ...DARK_MATTER_BACKGROUNDS,
+    ...STANDARD_BACKGROUNDS,
+  ]);
   for (const name of BACKGROUNDS) {
     assert.equal(isCharacterBackground(name), true);
     const details = backgroundDetails(name);
     assert.deepEqual(details, BACKGROUND_DETAILS[name]);
     assert.ok(details);
-    assert.ok(details.skills.length > 0, `expected skills for ${name}`);
+    assert.ok(
+      details.skills.length > 0 || (details.skillChoices?.count ?? 0) > 0,
+      `expected skills or skillChoices for ${name}`
+    );
     for (const skill of details.skills) {
       assert.ok(Object.hasOwn(SKILLS, skill), `unknown skill ${skill} on ${name}`);
     }
+    if (details.skillChoices) {
+      assert.ok(details.skillChoices.count > 0, `invalid skillChoices count on ${name}`);
+      assert.ok(
+        details.skillChoices.options.length >= details.skillChoices.count,
+        `too few skillChoices options on ${name}`
+      );
+      for (const skill of details.skillChoices.options) {
+        assert.ok(Object.hasOwn(SKILLS, skill), `unknown skill option ${skill} on ${name}`);
+      }
+    }
+    // Tools and languages round-trip cleanly through the comma-separated proficiency editor.
+    assert.deepEqual(
+      normalizeProficiencyList(parseProficiencyText(details.tools.join(', '))),
+      normalizeProficiencyList(details.tools),
+      `tools should not split on commas for ${name}`
+    );
+    assert.deepEqual(
+      normalizeProficiencyList(parseProficiencyText(details.languages.join(', '))),
+      normalizeProficiencyList(details.languages),
+      `languages should not split on commas for ${name}`
+    );
     assert.ok(details.featureName.length > 0, `expected featureName for ${name}`);
     assert.ok(details.feature.length > 0, `expected feature for ${name}`);
   }
   assert.deepEqual(backgroundDetails('Criminal')?.skills, ['Deception', 'Stealth']);
   assert.deepEqual(backgroundDetails('Sage')?.skills, ['Arcana', 'History']);
   assert.deepEqual(backgroundDetails('Commercial Pilot')?.skills, ['Perception', 'Piloting']);
+
+  // Kade Academy Cadet tracks share the cadet core and add track-specific choices and gear.
+  assert.equal(KADE_ACADEMY_BACKGROUNDS.length, 5);
+  for (const track of KADE_ACADEMY_BACKGROUNDS) {
+    const details = backgroundDetails(track);
+    assert.ok(details);
+    assert.deepEqual(details.skills, ['Athletics']);
+    assert.equal(details.skillChoices?.count, 1);
+    assert.equal(details.skillChoices?.options.length, 2);
+    assert.deepEqual(details.languages, []);
+    assert.equal(details.featureName, 'Seamless Doctrine');
+    assert.deepEqual(
+      backgroundFeaturesFor(track).map(feature => feature.name),
+      ['Imperial Standard (Military Code/Sign)', 'Short-Hand Comms', 'Squad Readiness Pool']
+    );
+    assert.deepEqual(backgroundFeaturesFor(track)[2].rolls, [
+      { name: 'Readiness Die', formula: '1d6' },
+    ]);
+    assert.equal(details.equipment.at(-1), '50 CR');
+  }
+  assert.deepEqual(backgroundFeaturesFor('Commercial Pilot'), []);
+  assert.deepEqual(backgroundFeaturesFor(''), []);
+  assert.deepEqual(backgroundFeaturesFor('toString'), []);
+
+  const fighterCadet = startingFeaturesFor(
+    'Fighter',
+    1,
+    'Kade Academy Cadet: Tactical / Line Command'
+  );
+  assert.deepEqual(
+    fighterCadet.classFeatures.map(feature => feature.name),
+    ['Fighting Style', 'Second Wind']
+  );
+  assert.deepEqual(
+    fighterCadet.backgroundFeatures.map(feature => feature.name),
+    ['Imperial Standard (Military Code/Sign)', 'Short-Hand Comms', 'Squad Readiness Pool']
+  );
+  assert.deepEqual(
+    fighterCadet.combined.map(feature => feature.name),
+    [
+      'Fighting Style',
+      'Second Wind',
+      'Imperial Standard (Military Code/Sign)',
+      'Short-Hand Comms',
+      'Squad Readiness Pool',
+    ]
+  );
+  assert.deepEqual(backgroundDetails('Kade Academy Cadet: Tactical / Line Command')?.skillChoices, {
+    count: 1,
+    options: ['Intimidation', 'Persuasion'],
+  });
+  assert.deepEqual(backgroundDetails('Kade Academy Cadet: Engineering & Void Ops')?.skillChoices, {
+    count: 1,
+    options: ['Data', 'Technology'],
+  });
+  assert.deepEqual(backgroundDetails('Kade Academy Cadet: Recon & Xenobiology')?.skillChoices, {
+    count: 1,
+    options: ['Perception', 'Survival'],
+  });
+  assert.deepEqual(backgroundDetails('Kade Academy Cadet: Medical & Support')?.skillChoices, {
+    count: 1,
+    options: ['Medicine', 'Insight'],
+  });
+  assert.deepEqual(backgroundDetails('Kade Academy Cadet: Signals & Intelligence')?.skillChoices, {
+    count: 1,
+    options: ['Deception', 'Data'],
+  });
+  assert.equal(
+    backgroundDetails('Kade Academy Cadet: Medical & Support')?.equipment.includes(
+      '2 Emergency Stim-patches'
+    ),
+    true
+  );
+
   assert.equal(backgroundDetails(''), null);
+  assert.equal(backgroundDetails('Kade Academy Cadet'), null);
   assert.equal(backgroundDetails('Bounty Hunter'), null);
   assert.equal(backgroundDetails('toString'), null);
 });
@@ -535,4 +643,44 @@ test('provides SRD starting equipment by class and background and formats invent
     appendStartingEquipment('Blaster\n', ['Greataxe', '15 CR']),
     'Blaster\nGreataxe\n15 CR'
   );
+});
+
+test('calculates starting HP from class hit die, Constitution, and level', () => {
+  for (const role of CLASSES) {
+    const hitDie = CLASS_DETAILS[role].hitDie;
+    assert.equal(classHitDie(role), hitDie);
+    assert.equal(startingHitPoints(role), hitDie);
+    assert.equal(startingHitPoints(role, 14, 1), hitDie + 2);
+  }
+  assert.equal(classHitDie(''), null);
+  assert.equal(classHitDie('Gadgeteer'), null);
+  assert.equal(classHitDie('toString'), null);
+
+  // Level 1 across hit dice and positive/negative Constitution modifiers.
+  assert.equal(startingHitPoints('Barbarian', 16, 1), 15);
+  assert.equal(startingHitPoints('Fighter', 12, 1), 11);
+  assert.equal(startingHitPoints('Wizard', 8, 1), 5);
+
+  // Higher-level characters use fixed SRD progression: hitDie + conMod at level 1,
+  // then (hitDie / 2 + 1) + conMod for each additional level.
+  assert.equal(startingHitPoints('Barbarian', 16, 5), 55);
+  assert.equal(startingHitPoints('Fighter', 12, 3), 25);
+  assert.equal(startingHitPoints('Wizard', 14, 4), 26);
+
+  // Matches sample character Asha Drift (Level 4 Rogue, CON 14 -> 10 + 3 * 7 = 31).
+  const sample = sampleCharacter();
+  assert.equal(startingHitPoints(sample.role, sample.abilities.con, sample.level), sample.maxHp);
+
+  // Enforces a minimum of 1 HP gained per level for very low Constitution.
+  assert.equal(startingHitPoints('Wizard', 1, 1), 1);
+  assert.equal(startingHitPoints('Wizard', 1, 3), 3);
+
+  // Returns null for unknown classes or invalid level/Constitution inputs.
+  assert.equal(startingHitPoints('', 10, 1), null);
+  assert.equal(startingHitPoints('Gadgeteer', 14, 1), null);
+  assert.equal(startingHitPoints('toString', 14, 1), null);
+  assert.equal(startingHitPoints('Fighter', 10, 0), null);
+  assert.equal(startingHitPoints('Fighter', 10, -1), null);
+  assert.equal(startingHitPoints('Fighter', Number.NaN, 1), null);
+  assert.equal(startingHitPoints('Fighter', 10, Number.NaN), null);
 });

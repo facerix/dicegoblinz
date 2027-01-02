@@ -122,17 +122,22 @@ export interface EquipmentProficiencies {
   weapons: readonly string[];
 }
 
-export interface ClassFeatureTemplate {
-  level: number;
+export interface FeatureTemplate {
   name: string;
   description: string;
   rolls?: readonly NamedRoll[];
 }
 
-export interface ClassSkillChoices {
+export interface ClassFeatureTemplate extends FeatureTemplate {
+  level: number;
+}
+
+export interface SkillChoices {
   count: number;
   options: readonly Skill[];
 }
+
+export type ClassSkillChoices = SkillChoices;
 
 export interface ClassDefinition {
   subclasses: readonly string[];
@@ -644,6 +649,10 @@ export function classProficiencies(role: string): EquipmentProficiencies {
   return details ? { armor: details.armor, weapons: details.weapons } : EMPTY_PROFICIENCIES;
 }
 
+export function classHitDie(role: string): ClassDefinition['hitDie'] | null {
+  return classDetails(role)?.hitDie ?? null;
+}
+
 export function classSavingThrows(role: string): readonly Ability[] {
   return classDetails(role)?.savingThrows ?? [];
 }
@@ -709,8 +718,15 @@ export function classBackgroundImage(role: string): string | null {
   return classDetails(role)?.backgroundImage ?? null;
 }
 
+export const KADE_ACADEMY_BACKGROUNDS = [
+  'Kade Academy Cadet: Tactical / Line Command',
+  'Kade Academy Cadet: Engineering & Void Ops',
+  'Kade Academy Cadet: Recon & Xenobiology',
+  'Kade Academy Cadet: Medical & Support',
+  'Kade Academy Cadet: Signals & Intelligence',
+] as const;
+
 export const DARK_MATTER_BACKGROUNDS = [
-  'Kade Academy Cadet',
   'Commercial Pilot',
   'Exile',
   'Interpreter',
@@ -734,53 +750,107 @@ export const STANDARD_BACKGROUNDS = [
   'Urchin',
 ] as const;
 
-export const BACKGROUNDS = [...DARK_MATTER_BACKGROUNDS, ...STANDARD_BACKGROUNDS] as const;
+export const BACKGROUNDS = [
+  ...KADE_ACADEMY_BACKGROUNDS,
+  ...DARK_MATTER_BACKGROUNDS,
+  ...STANDARD_BACKGROUNDS,
+] as const;
 
 export type CharacterBackground = (typeof BACKGROUNDS)[number];
 
 export interface BackgroundDefinition {
   source: '5e' | 'Dark Matter';
   skills: readonly Skill[];
+  skillChoices?: SkillChoices;
   tools: readonly string[];
   languages: readonly string[];
   equipment: readonly string[];
   featureName: string;
   feature: string;
+  features?: readonly FeatureTemplate[];
+}
+
+const KADE_CADET_CORE_TOOL = "One of: Ship Maintenance Tools / Circuitry Kit / Mechanist's tools";
+const KADE_CADET_CORE_GEAR = [
+  'Dress uniform',
+  'Utility fatigues',
+  'Academy insignia/ring',
+  'Encrypted datapad',
+  'Magnetic boots',
+  'Basic trauma medkit',
+] as const;
+const KADE_CADET_FEATURE_NAME = 'Seamless Doctrine';
+const KADE_CADET_FEATURE =
+  'Four years of identical drills, SOPs, and shared trauma have forged your squad into a single tactical unit. Because every member of your party shares the Lakshay Academy Cadet background, you replace standard individual background features with your shared squad perks: Imperial Standard (Military Code/Sign), Short-Hand Comms, and the Squad Readiness Pool.';
+const KADE_CADET_FEATURES: readonly FeatureTemplate[] = [
+  {
+    name: 'Imperial Standard (Military Code/Sign)',
+    description:
+      'You know imperial military tactical brevity codes, silent hand signals, and encrypted squad jargon understood by fellow Kade Academy cadets and imperial personnel.',
+  },
+  {
+    name: 'Short-Hand Comms',
+    description:
+      'As long as you can see or hear a squadmate who shares the Kade Academy Cadet background, you can communicate basic tactical intent (flank, breach, hold fire, fall back, cover me, target priority) as a free action using silent academy hand signals or coded comm-clicks—no full-sentence speech required.',
+  },
+  {
+    name: 'Squad Readiness Pool',
+    description:
+      "Your squad shares a communal pool of d6s equal to the number of cadets in the party, refreshing completely when the squad finishes a long rest. Any cadet can expend 1 die from the pool as a reaction to roll it and add the result to an ally's saving throw, initiative roll, or vehicle/starship check, provided they can see or hear that ally. You can only spend a Readiness Die when acting in accordance with academy training, direct squad coordination, or standard operating procedure.",
+    rolls: [{ name: 'Readiness Die', formula: '1d6' }],
+  },
+];
+
+function kadeCadetTrack(track: {
+  skillOptions: readonly [Skill, Skill];
+  trackProficiency: string;
+  specialtyGear: readonly string[];
+}): BackgroundDefinition {
+  return {
+    source: 'Dark Matter',
+    skills: ['Athletics'],
+    skillChoices: { count: 1, options: track.skillOptions },
+    tools: [KADE_CADET_CORE_TOOL, track.trackProficiency],
+    languages: [],
+    equipment: [...KADE_CADET_CORE_GEAR, ...track.specialtyGear, '50 CR'],
+    featureName: KADE_CADET_FEATURE_NAME,
+    feature: KADE_CADET_FEATURE,
+    features: KADE_CADET_FEATURES,
+  };
 }
 
 // Standard 5e and Dark Matter 5e backgrounds with skill, tool, language, equipment, and feature defaults.
 export const BACKGROUND_DETAILS = {
-  'Kade Academy Cadet': {
-    source: 'Dark Matter',
-    skills: ['Athletics'],
-    tools: ['One of: Ship Maintenance Tools, Circuitry Kit, or Mechanist’s tools'],
-    languages: ['Imperial Standard (Military Code/Sign)'],
-    equipment: [
-      'Dress uniform',
-      'Utility fatigues',
-      'Academy insignia/ring',
-      'Encrypted datapad',
-      'Magnetic boots',
-      'Basic trauma medkit',
-      '50 CR',
+  'Kade Academy Cadet: Tactical / Line Command': kadeCadetTrack({
+    skillOptions: ['Intimidation', 'Persuasion'],
+    trackProficiency:
+      'Gaming Set (Tactical Sims) or 1 Diplomatic Language (Elvish / Dwarven / Gnomish)',
+    specialtyGear: ['Binocular visor', 'Quick-draw sidearm holster'],
+  }),
+  'Kade Academy Cadet: Engineering & Void Ops': kadeCadetTrack({
+    skillOptions: ['Data', 'Technology'],
+    trackProficiency: "One of: Mechanist's tools / Ship Maintenance Tools",
+    specialtyGear: ['Omnitool', 'Vent tape'],
+  }),
+  'Kade Academy Cadet: Recon & Xenobiology': kadeCadetTrack({
+    skillOptions: ['Perception', 'Survival'],
+    trackProficiency:
+      "Cartographer's Tools or 1 Xeno-Language (Amoeboid / Avia-Ra / Aquan / Skathári)",
+    specialtyGear: ['Interface rig', 'Quadcorder'],
+  }),
+  'Kade Academy Cadet: Medical & Support': kadeCadetTrack({
+    skillOptions: ['Medicine', 'Insight'],
+    trackProficiency: "One of: Alchemist's supplies / Herbalist's kit",
+    specialtyGear: [
+      '2 Emergency Stim-patches',
+      'Hypospray (can be loaded with any liquid, e.g. potion of healing)',
     ],
-    featureName: 'Seamless Doctrine',
-    feature: `Four years of identical drills, SOPs, and shared trauma have forged your squad into a single
-tactical unit. Because every member of your party shares the Lakshay Academy Cadet
-background, you replace standard individual background features with this shared squad perk:
-● Short-Hand Comms: As long as you can see or hear a squadmate who shares this
-background, you can communicate basic tactical intent (flank, breach, hold fire, fall back,
-cover me, target priority) as a free action using silent academy hand signals or coded
-comm-clicks—no full-sentence speech required.
-● Squad Readiness Pool: Your squad shares a communal pool of d6s equal to the
-number of cadets in the party. The pool refreshes completely when the squad finishes
-a long rest.
-○ Any cadet can expend 1 die from the pool as a reaction to roll it and add the result to
-an ally’s saving throw, initiative roll, or vehicle/starship check, provided they can see
-or hear that ally.
-○ Narrative Restriction: You can only spend a Readiness Die when acting in accordance
-with academy training, direct squad coordination, or standard operating procedure.`,
-  },
+  }),
+  'Kade Academy Cadet: Signals & Intelligence': kadeCadetTrack({
+    skillOptions: ['Deception', 'Data'],
+    trackProficiency: 'Interface Rig or 1 Strategic Language (Orc / Goblin / Wrothian)',
+    specialtyGear: ['Comm Set', 'Interface rig'],
+  }),
   'Commercial Pilot': {
     source: 'Dark Matter',
     skills: ['Perception', 'Piloting'],
@@ -1031,6 +1101,32 @@ export function backgroundDetails(background?: string): BackgroundDefinition | n
 
 export function backgroundStartingEquipment(background?: string): readonly string[] {
   return backgroundDetails(background)?.equipment ?? [];
+}
+
+export function backgroundFeaturesFor(background?: string): readonly FeatureTemplate[] {
+  return backgroundDetails(background)?.features ?? [];
+}
+
+export function startingFeaturesFor(
+  role: string,
+  level: number,
+  background?: string
+): {
+  classFeatures: readonly ClassFeatureTemplate[];
+  backgroundFeatures: readonly FeatureTemplate[];
+  combined: FeatureTemplate[];
+} {
+  const classFeatures = classFeaturesFor(role, level);
+  const backgroundFeatures = backgroundFeaturesFor(background);
+  const seen = new Set<string>();
+  const combined: FeatureTemplate[] = [];
+  for (const feature of [...classFeatures, ...backgroundFeatures]) {
+    const key = feature.name.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push(feature);
+  }
+  return { classFeatures, backgroundFeatures, combined };
 }
 
 const CURRENCY_PATTERN = /^(\d+)\s*(GP|CR)$/i;
@@ -1373,6 +1469,18 @@ export function savingThrowBonus(character: Character, ability: Ability): number
     ? proficiencyBonus(character.level)
     : 0;
   return abilityModifier(character.abilities[ability]) + proficiency + (save?.adjustment ?? 0);
+}
+
+export function startingHitPoints(role: string, conScore = 10, level = 1): number | null {
+  const hitDie = classHitDie(role);
+  if (hitDie === null || !Number.isFinite(conScore) || !Number.isFinite(level) || level < 1) {
+    return null;
+  }
+  const levels = Math.floor(level);
+  const conMod = abilityModifier(conScore);
+  const levelOne = Math.max(1, hitDie + conMod);
+  const perLevel = Math.max(1, hitDie / 2 + 1 + conMod);
+  return levelOne + (levels - 1) * perLevel;
 }
 
 export function adjustHitPoints(character: Character, delta: number): Character {

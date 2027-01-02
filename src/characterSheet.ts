@@ -8,6 +8,7 @@ import {
   CLASSES,
   CharacterEditError,
   DARK_MATTER_BACKGROUNDS,
+  KADE_ACADEMY_BACKGROUNDS,
   SIZES,
   SKILLS,
   STANDARD_BACKGROUNDS,
@@ -25,7 +26,7 @@ import {
   characterSize,
   characterTitle,
   classDetails,
-  classFeaturesFor,
+  classHitDie,
   classProficiencies,
   classSavingThrows,
   customBackgroundImage,
@@ -47,6 +48,8 @@ import {
   savingThrowBonus,
   skillBonus,
   startingEquipmentFor,
+  startingFeaturesFor,
+  startingHitPoints,
   subclassesForClass,
   textOverride,
 } from '/src/characters.js';
@@ -818,6 +821,13 @@ export class CharacterSheet {
       }),
       h(
         'optgroup',
+        { label: 'Kade Academy Cadet' },
+        KADE_ACADEMY_BACKGROUNDS.map(value =>
+          h('option', { value, textContent: value, selected: value === selectedBackgroundOption })
+        )
+      ),
+      h(
+        'optgroup',
         { label: 'Dark Matter 5e' },
         DARK_MATTER_BACKGROUNDS.map(value =>
           h('option', { value, textContent: value, selected: value === selectedBackgroundOption })
@@ -897,6 +907,81 @@ export class CharacterSheet {
     const armor = number('armor', character.armor, 0, 99);
     const speed = number('speed', character.speed, 0, 999);
     const scores = ABILITY_KEYS.map(key => number(key, character.abilities[key], 1, 30));
+    const conScore = scores[ABILITY_KEYS.indexOf('con')];
+
+    let hpManuallyEdited = false;
+    const startingHpNote = h('p', { className: 'muted proficiency-note' });
+    const calculateFormStartingHp = (): {
+      hitDie: number;
+      level: number;
+      conMod: number;
+      hp: number;
+    } | null => {
+      const hitDie = classHitDie(role.value);
+      if (hitDie === null || !level.validity.valid || !conScore.validity.valid) return null;
+      const calculated = startingHitPoints(role.value, conScore.valueAsNumber, level.valueAsNumber);
+      if (calculated === null) return null;
+      return {
+        hitDie,
+        level: Math.floor(level.valueAsNumber),
+        conMod: abilityModifier(conScore.valueAsNumber),
+        hp: calculated,
+      };
+    };
+    const syncStartingHpStatus = () => {
+      if (existing) return;
+      const calc = calculateFormStartingHp();
+      if (!calc) {
+        const selectedRole = role.value.trim();
+        startingHpNote.textContent = selectedRole
+          ? 'Enter a valid level and Constitution to calculate starting HP.'
+          : 'Select a class to calculate starting HP from its hit die and Constitution.';
+        resetStartingHp.hidden = true;
+        return;
+      }
+      const detail = `${role.value} d${calc.hitDie}, level ${calc.level}, CON ${formatModifier(calc.conMod)}`;
+      const matchesCalculated = hp.valueAsNumber === calc.hp && maxHp.valueAsNumber === calc.hp;
+      if (hpManuallyEdited && !matchesCalculated) {
+        startingHpNote.textContent = `Custom HP (${detail} calculates ${calc.hp}).`;
+        resetStartingHp.hidden = false;
+      } else {
+        startingHpNote.textContent = `Starting HP: ${calc.hp} (${detail}).`;
+        resetStartingHp.hidden = true;
+      }
+    };
+    const applyStartingHp = () => {
+      if (existing) return;
+      const calc = calculateFormStartingHp();
+      if (calc && !hpManuallyEdited) {
+        hp.value = String(calc.hp);
+        maxHp.value = String(calc.hp);
+      }
+      syncStartingHpStatus();
+    };
+    const resetStartingHp = button('Reset HP', 'button subtle compact', () => {
+      hpManuallyEdited = false;
+      applyStartingHp();
+      maxHp.focus();
+    });
+    const startingHpStatus = h('div', { className: 'proficiency-status field-full' }, [
+      startingHpNote,
+      resetStartingHp,
+    ]);
+    if (!existing) {
+      syncStartingHpStatus();
+      const onManualHpInput = () => {
+        const calc = calculateFormStartingHp();
+        hpManuallyEdited = !(
+          calc !== null &&
+          hp.valueAsNumber === calc.hp &&
+          maxHp.valueAsNumber === calc.hp
+        );
+        syncStartingHpStatus();
+      };
+      hp.addEventListener('input', onManualHpInput);
+      maxHp.addEventListener('input', onManualHpInput);
+      conScore.addEventListener('input', applyStartingHp);
+    }
 
     const saveInputs = ABILITY_KEYS.map(ability => {
       const current = character.savingThrows?.[ability];
@@ -966,6 +1051,8 @@ export class CharacterSheet {
     for (const [skill, checkbox] of skillByName) {
       checkbox.addEventListener('change', () => appliedBackgroundSkills.delete(skill));
     }
+    const formatSkillChoiceList = (options: readonly Skill[]) =>
+      options.length === SKILL_NAMES.length ? 'any skill' : options.join(', ');
     const classSkillsNote = h('p', { className: 'muted proficiency-note' });
     const syncClassSkillsNote = () => {
       const details = classDetails(role.value);
@@ -975,18 +1062,28 @@ export class CharacterSheet {
         return;
       }
       const { count, options } = details.skillChoices;
-      const list = options.length === SKILL_NAMES.length ? 'any skill' : options.join(', ');
-      classSkillsNote.textContent = `${role.value}: choose ${count} from ${list}.`;
+      classSkillsNote.textContent = `${role.value}: choose ${count} from ${formatSkillChoiceList(options)}.`;
       classSkillsNote.hidden = false;
     };
     syncClassSkillsNote();
     const backgroundSkillsNote = h('p', { className: 'muted proficiency-note' });
     const syncBackgroundSkillsNote = () => {
-      const preset = backgroundDetails(resolvedBackgroundName());
-      backgroundSkillsNote.textContent = preset
-        ? `${resolvedBackgroundName()} grants ${preset.skills.join(' and ')}.`
+      const name = resolvedBackgroundName();
+      const preset = backgroundDetails(name);
+      if (!preset || (!preset.skills.length && !preset.skillChoices)) {
+        backgroundSkillsNote.textContent = '';
+        backgroundSkillsNote.hidden = true;
+        return;
+      }
+      const choiceText = preset.skillChoices
+        ? `choose ${preset.skillChoices.count} from ${formatSkillChoiceList(preset.skillChoices.options)}`
         : '';
-      backgroundSkillsNote.hidden = !preset;
+      backgroundSkillsNote.textContent = preset.skills.length
+        ? choiceText
+          ? `${name} grants ${preset.skills.join(' and ')}; ${choiceText}.`
+          : `${name} grants ${preset.skills.join(' and ')}.`
+        : `${name}: ${choiceText}.`;
+      backgroundSkillsNote.hidden = false;
     };
     syncBackgroundSkillsNote();
 
@@ -1311,35 +1408,41 @@ export class CharacterSheet {
     syncStartingEquipment();
     applyStartingOnCreate.addEventListener('change', syncStartingEquipment);
 
-    const classFeaturesPreview = h('div', { className: 'starting-equipment-list' });
-    const classFeaturesStatus = h('p', {
+    const startingFeaturesPreview = h('div', { className: 'starting-equipment-list' });
+    const startingFeaturesStatus = h('p', {
       className: 'muted proficiency-note',
       role: 'status',
     });
-    const applyClassFeaturesOnCreate = h('input', {
+    const applyStartingFeaturesOnCreate = h('input', {
       type: 'checkbox',
-      name: 'applyClassFeatures',
+      name: 'applyStartingFeatures',
       checked: true,
     });
-    const applyClassFeaturesOnCreateField = h('label', { className: 'starting-equipment-toggle' }, [
-      applyClassFeaturesOnCreate,
-      document.createTextNode('Add starting class features to Features tab'),
-    ]);
+    const applyStartingFeaturesOnCreateField = h(
+      'label',
+      { className: 'starting-equipment-toggle' },
+      [
+        applyStartingFeaturesOnCreate,
+        document.createTextNode('Add starting features to Features tab'),
+      ]
+    );
     let stagedFeatures: ClassFeature[] | null = null;
-    const missingClassFeatures = () => {
+    const missingStartingFeatures = () => {
       const currentLevel = Number.isFinite(level.valueAsNumber) ? level.valueAsNumber : 1;
       const existingNames = new Set(
         (character.features ?? []).map(feature => feature.name.trim().toLowerCase())
       );
-      return classFeaturesFor(role.value, currentLevel).filter(
-        template => !existingNames.has(template.name.trim().toLowerCase())
-      );
+      return startingFeaturesFor(
+        role.value,
+        currentLevel,
+        resolvedBackgroundName()
+      ).combined.filter(template => !existingNames.has(template.name.trim().toLowerCase()));
     };
-    const addClassFeaturesButton = button(
-      'Add missing class features',
+    const addStartingFeaturesButton = button(
+      'Add missing starting features',
       'button subtle compact',
       () => {
-        const missing = missingClassFeatures();
+        const missing = missingStartingFeatures();
         if (!missing.length) return;
         stagedFeatures = [
           ...(character.features ?? []),
@@ -1352,63 +1455,87 @@ export class CharacterSheet {
             })
           ),
         ];
-        syncClassFeatures();
+        syncStartingFeatures();
       }
     );
-    const undoClassFeaturesButton = button('Undo', 'button text-button', () => {
+    const undoStartingFeaturesButton = button('Undo', 'button text-button', () => {
       stagedFeatures = null;
-      syncClassFeatures();
-      addClassFeaturesButton.focus();
+      syncStartingFeatures();
+      addStartingFeaturesButton.focus();
     });
-    const existingClassFeatureActions = h('div', { className: 'starting-equipment-actions' }, [
-      addClassFeaturesButton,
-      undoClassFeaturesButton,
+    const existingStartingFeatureActions = h('div', { className: 'starting-equipment-actions' }, [
+      addStartingFeaturesButton,
+      undoStartingFeaturesButton,
     ]);
-    const syncClassFeatures = () => {
+    const syncStartingFeatures = () => {
       const selectedRole = role.value.trim();
+      const selectedBackground = resolvedBackgroundName();
       const currentLevel = Number.isFinite(level.valueAsNumber) ? level.valueAsNumber : 1;
-      const templates = classFeaturesFor(selectedRole, currentLevel);
-      if (templates.length) {
-        classFeaturesPreview.replaceChildren(
+      const { classFeatures, backgroundFeatures, combined } = startingFeaturesFor(
+        selectedRole,
+        currentLevel,
+        selectedBackground
+      );
+      const rows: HTMLElement[] = [];
+      if (classFeatures.length) {
+        rows.push(
           h('div', { className: 'starting-equipment-row' }, [
             h('span', { className: 'small-label proficiency-label', textContent: selectedRole }),
-            h('p', { textContent: templates.map(item => item.name).join(', ') }),
+            h('p', { textContent: classFeatures.map(item => item.name).join(', ') }),
           ])
         );
+      }
+      if (backgroundFeatures.length) {
+        rows.push(
+          h('div', { className: 'starting-equipment-row' }, [
+            h('span', {
+              className: 'small-label proficiency-label',
+              textContent: selectedBackground,
+            }),
+            h('p', { textContent: backgroundFeatures.map(item => item.name).join(', ') }),
+          ])
+        );
+      }
+      if (rows.length) {
+        startingFeaturesPreview.replaceChildren(...rows);
       } else {
-        classFeaturesPreview.replaceChildren(
+        startingFeaturesPreview.replaceChildren(
           h('p', {
             className: 'muted',
-            textContent: 'Select a class to preview starting class features.',
+            textContent: 'Select a class or background to preview starting features.',
           })
         );
       }
       if (existing) {
-        const missing = missingClassFeatures();
-        addClassFeaturesButton.disabled = missing.length === 0;
-        undoClassFeaturesButton.hidden = !stagedFeatures;
-        classFeaturesStatus.textContent = stagedFeatures
-          ? `Will add ${stagedFeatures.length - (character.features?.length ?? 0)} class features when you save.`
-          : templates.length === 0
+        const missing = missingStartingFeatures();
+        addStartingFeaturesButton.disabled = missing.length === 0;
+        undoStartingFeaturesButton.hidden = !stagedFeatures;
+        const addedCount = stagedFeatures
+          ? stagedFeatures.length - (character.features?.length ?? 0)
+          : 0;
+        startingFeaturesStatus.textContent = stagedFeatures
+          ? `Will add ${addedCount} starting ${addedCount === 1 ? 'feature' : 'features'} when you save.`
+          : combined.length === 0
             ? ''
             : missing.length === 0
-              ? 'All starting class features are already on the Features tab.'
-              : `${missing.length} starting class ${missing.length === 1 ? 'feature' : 'features'} not yet on the Features tab.`;
-        classFeaturesStatus.hidden = !classFeaturesStatus.textContent;
+              ? 'All starting features are already on the Features tab.'
+              : `${missing.length} starting ${missing.length === 1 ? 'feature' : 'features'} not yet on the Features tab.`;
+        startingFeaturesStatus.hidden = !startingFeaturesStatus.textContent;
       } else {
-        applyClassFeaturesOnCreateField.hidden = templates.length === 0;
-        classFeaturesStatus.textContent =
-          templates.length > 0 && applyClassFeaturesOnCreate.checked
-            ? `${templates.length} class features will be added to the Features tab on create.`
+        applyStartingFeaturesOnCreateField.hidden = combined.length === 0;
+        startingFeaturesStatus.textContent =
+          combined.length > 0 && applyStartingFeaturesOnCreate.checked
+            ? `${combined.length} starting ${combined.length === 1 ? 'feature' : 'features'} will be added to the Features tab on create.`
             : '';
-        classFeaturesStatus.hidden = !classFeaturesStatus.textContent;
+        startingFeaturesStatus.hidden = !startingFeaturesStatus.textContent;
       }
     };
-    syncClassFeatures();
-    applyClassFeaturesOnCreate.addEventListener('change', syncClassFeatures);
+    syncStartingFeatures();
+    applyStartingFeaturesOnCreate.addEventListener('change', syncStartingFeatures);
     level.addEventListener('input', () => {
       stagedFeatures = null;
-      syncClassFeatures();
+      syncStartingFeatures();
+      applyStartingHp();
     });
 
     backgroundSelect.addEventListener('change', () => {
@@ -1419,7 +1546,9 @@ export class CharacterSheet {
         tools: true,
       });
       stagedInventory = null;
+      stagedFeatures = null;
       syncStartingEquipment();
+      syncStartingFeatures();
     });
     role.addEventListener('change', () => {
       syncSubclass();
@@ -1434,7 +1563,8 @@ export class CharacterSheet {
       stagedInventory = null;
       stagedFeatures = null;
       syncStartingEquipment();
-      syncClassFeatures();
+      syncStartingFeatures();
+      applyStartingHp();
     });
     for (const checkbox of [...armorCheckboxes, ...weaponCheckboxes]) {
       checkbox.addEventListener('change', syncProficiencyStatus);
@@ -1491,6 +1621,7 @@ export class CharacterSheet {
               labelInput('Current HP', hp),
               labelInput('Maximum HP', maxHp),
               labelInput('Armor Class', armor),
+              ...(existing ? [] : [startingHpStatus]),
               labelInput('Size', sizeSelect, 'field-wide'),
               labelInput('Speed (ft)', speed, 'field-wide'),
             ]),
@@ -1616,10 +1747,10 @@ export class CharacterSheet {
               startingEquipmentStatus,
             ]),
             h('fieldset', { className: 'proficiency-fieldset' }, [
-              h('legend', { textContent: 'Starting class features' }),
-              classFeaturesPreview,
-              existing ? existingClassFeatureActions : applyClassFeaturesOnCreateField,
-              classFeaturesStatus,
+              h('legend', { textContent: 'Starting features' }),
+              startingFeaturesPreview,
+              existing ? existingStartingFeatureActions : applyStartingFeaturesOnCreateField,
+              startingFeaturesStatus,
             ]),
           ]
         ),
@@ -1733,10 +1864,14 @@ export class CharacterSheet {
         : applyStartingOnCreate.checked && startingItems.length
           ? formatStartingEquipment(startingItems)
           : character.inventory;
-      const startingFeatureTemplates = classFeaturesFor(selectedRole, level.valueAsNumber);
+      const startingFeatureTemplates = startingFeaturesFor(
+        selectedRole,
+        level.valueAsNumber,
+        selectedBackground
+      ).combined;
       const nextFeatures = existing
         ? (stagedFeatures ?? character.features)
-        : applyClassFeaturesOnCreate.checked && startingFeatureTemplates.length
+        : applyStartingFeaturesOnCreate.checked && startingFeatureTemplates.length
           ? startingFeatureTemplates.map(
               (template): ClassFeature => ({
                 id: v4(),

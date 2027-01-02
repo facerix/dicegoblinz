@@ -387,10 +387,10 @@ export class CharacterEntries {
     );
     return [
       section(
-        'Class Features',
+        'Features',
         this.#addButton(character, 'features', editor),
         features,
-        'No class features yet.'
+        'No features yet.'
       ),
       section(
         'Use Counters',
@@ -624,7 +624,7 @@ export class CharacterEntries {
               entries(latest, 'features').some(feature => feature.counterId === id)
             )
               throw new CharacterEditError(
-                'Unlink this counter from its class features before removing it.'
+                'Unlink this counter from its features before removing it.'
               );
             return { ...latest, [key]: entries(latest, key).filter(item => item.id !== id) };
           }, `${key}-add`);
