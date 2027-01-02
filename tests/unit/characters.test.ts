@@ -12,6 +12,7 @@ import {
   CLASS_DETAILS,
   DARK_MATTER_BACKGROUNDS,
   KADE_ACADEMY_BACKGROUNDS,
+  NEAR_HUMAN_SUBTYPES,
   SIZES,
   SKILLS,
   STANDARD_BACKGROUNDS,
@@ -106,10 +107,23 @@ test('maps every core class to its SRD subclass options and handles unknown clas
   assert.equal(classDetails('toString'), null);
 });
 
-test('ancestryHasSubtype is true only for Near-Human', () => {
+test('ancestryHasSubtype is true only for Near-Human and defines preset subtypes', () => {
   assert.equal(ancestryHasSubtype('Near-Human'), true);
   assert.equal(ancestryHasSubtype('Human'), false);
   assert.equal(ancestryHasSubtype(''), false);
+  assert.deepEqual(NEAR_HUMAN_SUBTYPES, [
+    'Android',
+    'Aquatic',
+    'Beastman',
+    'Green skin',
+    'Grue',
+    'Porterling',
+    'Proto-man',
+    'Reptiloid',
+    'Roguean',
+    'Simian',
+    'Warped',
+  ]);
 });
 
 test('picklistOptions preserves non-standard saved values without duplicates', () => {

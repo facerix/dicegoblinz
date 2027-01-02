@@ -9,6 +9,7 @@ import {
   CharacterEditError,
   DARK_MATTER_BACKGROUNDS,
   KADE_ACADEMY_BACKGROUNDS,
+  NEAR_HUMAN_SUBTYPES,
   SIZES,
   SKILLS,
   STANDARD_BACKGROUNDS,
@@ -763,15 +764,23 @@ export class CharacterSheet {
         currentAncestry
       )
     );
-    const ancestrySubtype = h('input', {
-      name: 'ancestrySubtype',
-      value: character.ancestrySubtype ?? '',
-      maxLength: 60,
-      placeholder: 'Specify subtype',
-    });
-    const ancestrySubtypeField = labelInput('Ancestry subtype', ancestrySubtype, 'field-full');
+    const ancestryField = labelInput('Ancestry', ancestry, 'field-wide');
+    const currentAncestrySubtype = ancestryHasSubtype(currentAncestry)
+      ? (character.ancestrySubtype ?? '').trim()
+      : '';
+    const ancestrySubtype = h(
+      'select',
+      { name: 'ancestrySubtype' },
+      selectOptions(
+        'Select subtype',
+        picklistOptions(NEAR_HUMAN_SUBTYPES, currentAncestrySubtype),
+        currentAncestrySubtype
+      )
+    );
+    const ancestrySubtypeField = labelInput('Subtype', ancestrySubtype);
     const syncAncestrySubtype = () => {
       const hasSubtype = ancestryHasSubtype(ancestry.value);
+      ancestryField.classList.toggle('field-wide', !hasSubtype);
       ancestrySubtypeField.hidden = !hasSubtype;
       ancestrySubtype.disabled = !hasSubtype;
     };
@@ -1612,7 +1621,7 @@ export class CharacterSheet {
           [
             h('div', { className: 'form-grid' }, [
               labelInput('Name', name, 'field-wide'),
-              labelInput('Ancestry', ancestry, 'field-wide'),
+              ancestryField,
               ancestrySubtypeField,
               labelInput('Class', role, 'field-wide'),
               labelInput('Subclass', subclass, 'field-wide'),

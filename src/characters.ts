@@ -56,6 +56,22 @@ export type Ancestry = (typeof ANCESTRIES)[number];
 
 export const NEAR_HUMAN_ANCESTRY: Ancestry = 'Near-Human';
 
+export const NEAR_HUMAN_SUBTYPES = [
+  'Android',
+  'Aquatic',
+  'Beastman',
+  'Green skin',
+  'Grue',
+  'Porterling',
+  'Proto-man',
+  'Reptiloid',
+  'Roguean',
+  'Simian',
+  'Warped',
+] as const;
+
+export type NearHumanSubtype = (typeof NEAR_HUMAN_SUBTYPES)[number];
+
 export const SIZES = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'] as const;
 
 export type CharacterSize = (typeof SIZES)[number];
